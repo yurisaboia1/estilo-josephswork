@@ -1,0 +1,132 @@
+{
+"bass_hum": {
+"peak": 0.052,
+"onset": 0.0,
+"dur": 6.997
+},
+"chime_page": {
+"peak": 0.302,
+"onset": 0.161,
+"dur": 1.689
+},
+"click_check": {
+"peak": 0.105,
+"onset": 0.096,
+"dur": 0.237
+},
+"click_device": {
+"peak": 0.01,
+"onset": 0.0,
+"dur": 1.047
+},
+"click_select": {
+"peak": 0.068,
+"onset": 0.0,
+"dur": 1.105
+},
+"click_tone": {
+"peak": 0.005,
+"onset": 0.0,
+"dur": 0.2
+},
+"click_type": {
+"peak": 0.112,
+"onset": 0.102,
+"dur": 0.219
+},
+"gear_lock": {
+"peak": 0.229,
+"onset": 0.036,
+"dur": 1.099
+},
+"gear_tap": {
+"peak": 0.1,
+"onset": 0.01,
+"dur": 1.138
+},
+"glitch_mech": {
+"peak": 0.422,
+"onset": 0.0,
+"dur": 2.692
+},
+"impact_whoosh": {
+"peak": 0.942,
+"onset": 0.096,
+"dur": 3.527
+},
+"mech_click": {
+"peak": 0.911,
+"onset": 0.101,
+"dur": 4.143
+},
+"notif_msg": {
+"peak": 0.058,
+"onset": 0.05,
+"dur": 1.059
+},
+"pop_bubble": {
+"peak": 0.242,
+"onset": 0.035,
+"dur": 0.381
+},
+"pop_dry": {
+"peak": 0.043,
+"onset": 0.033,
+"dur": 0.305
+},
+"pop_light": {
+"peak": 0.034,
+"onset": 0.012,
+"dur": 0.18
+},
+"riser_stutter": {
+"peak": 6.247,
+"onset": 1.272,
+"dur": 6.545
+},
+"riser_synth": {
+"peak": 1.94,
+"onset": 0.099,
+"dur": 9.336
+},
+"wh_accent": {
+"peak": 0.106,
+"onset": 0.029,
+"dur": 1.1
+},
+"wh_air": {
+"peak": 0.72,
+"onset": 0.315,
+"dur": 2.321
+},
+"wh_fast": {
+"peak": 0.725,
+"onset": 0.421,
+"dur": 1.757
+},
+"wh_fast2": {
+"peak": 0.116,
+"onset": 0.084,
+"dur": 0.574
+},
+"wh_sweep_air": {
+"peak": 0.326,
+"onset": 0.12,
+"dur": 0.861
+},
+"wh_sweep_small": {
+"peak": 0.337,
+"onset": 0.134,
+"dur": 0.781
+},
+"wh_tech_slide": {
+"peak": 0.121,
+"onset": 0.034,
+"dur": 1.65
+},
+"whoosh_hit": {
+"peak": 3.166,
+"onset": 2.143,
+"dur": 4.531
+}
+}

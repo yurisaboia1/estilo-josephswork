@@ -1,0 +1,1087 @@
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {AbsoluteFill, Audio, Freeze, OffthreadVideo, Sequence, interpolate, staticFile, useCurrentFrame, Easing, delayRender, continueRender} from 'remotion';
+import '@fontsource/instrument-serif/400-italic.css';
+import W from './words.json';
+import PK from './sfx3.json';
+import FT from './face.json'; // face tracking: [cx, cy, h] por quadro (tools/rosto_track.py)
+
+// ================= estilo (modelo josephswork, cor do cliente) =================
+const RED = '#E3202F';
+const DEEP = '#9E0E1B';
+const INK = '#17181C';
+const GRAY = '#8D8F96';
+const VIVO = '#FF2E40';      // destaque vermelho vivo sobre o vídeo
+const PAPER = '#F4F1EC';
+type Tema = {nome: string; head: string; headW: number; fake: boolean; body: string; bodyW: number; serif: string; serifScale: number; track: number};
+export const TEMAS: Record<string, Tema> = {
+  A: {nome: 'Helvetica + Instrument Serif', head: 'Helv', headW: 700, fake: true, body: 'Helv', bodyW: 700, serif: '"Instrument Serif"', serifScale: 1, track: -0.035},
+  B: {nome: 'Aktiv Grotesk Black + Instrument Serif', head: 'Aktiv', headW: 900, fake: false, body: 'Aktiv', bodyW: 700, serif: '"Instrument Serif"', serifScale: 1, track: -0.045},
+  C: {nome: 'Neue Plak Condensed + Aktiv + EB Garamond', head: 'PlakC', headW: 900, fake: false, body: 'Aktiv', bodyW: 700, serif: 'EBG', serifScale: 0.86, track: -0.005},
+  D: {nome: 'Aktiv Grotesk XBold + Apple Garamond', head: 'Aktiv', headW: 800, fake: false, body: 'Aktiv', bodyW: 500, serif: 'AGar', serifScale: 0.92, track: -0.04},
+};
+let TM: Tema = TEMAS.B;
+let HELV = 'Aktiv, Helv, Helvetica, Arial, sans-serif';
+let SERIF = '"Instrument Serif", serif';
+const FPS = 30;
+export const DUR27 = 3080;
+// escala tipográfica proporcional: linha de apoio ~45% do título, destaque serifado ~80%
+const TIPO = {apoio: 60, titulo: 136, serifa: 104, rodape: 56, mega: 220};
+const CX = 540; // composição centrada no meio do vídeo; área útil x 120–960 (largura 840), y 300–1500
+
+const words = W as {w: string; s: number; e: number}[];
+const ws = (i: number) => words[i].s;
+const we = (i: number) => words[i].e;
+const txt = (a: number, b: number) => words.slice(a, b + 1).map((w) => w.w).join(' ');
+
+// curvas do editor de curvas
+const E = {
+  pico: Easing.bezier(0.85, 0, 0.15, 1),
+  freio: Easing.bezier(0.25, 0.05, 0, 1),
+  geo: Easing.bezier(0.42, 0, 0.12, 1),
+  arranque: Easing.bezier(0.75, 0, 0.92, 0.55),
+  passa: Easing.bezier(0.3, 0, 0.2, 1.35),
+};
+const cl = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
+const k = (t: number, t0: number, d: number, e = E.geo) => interpolate(t, [t0, t0 + d], [0, 1], {...cl, easing: e});
+
+// cortes da fala (jump cuts) e cenas
+const CUTS = [4.637, 5.037, 12.076, 13.16, 18.497, 23.051, 27.221, 28.172, 28.705, 33.142, 34.276, 36.694, 37.411, 39.779, 40.563, 43.816, 44.417, 46.985, 51.889, 54.208, 55.275, 55.475, 57.693, 59.995, 61.263, 64.031, 66.299, 67.667, 70.969, 71.587, 72.888, 75.773, 77.174, 80.109, 82.494, 88.499, 91.757, 95.843, 99.663];
+const S = {
+  s1: [0.0, 2.48], s2: [2.48, 4.637], s3: [4.637, 12.076], s4: [12.076, 14.22], s5: [14.22, 18.497], s6: [18.497, 23.051], s7: [23.051, 28.172], s8: [28.172, 30.3], s9: [30.3, 34.276], s10: [34.276, 37.411], s11: [37.411, 39.779], s12: [39.779, 43.816], s13: [43.816, 45.94], s14: [45.94, 49.46], s15: [49.46, 51.889], s16: [51.889, 55.275], s17: [55.275, 57.693], s18: [57.693, 59.995], s19: [59.995, 66.299], s20: [66.299, 70.969], s21: [70.969, 72.888], s22: [72.888, 75.773], s23: [75.773, 82.494], s24: [82.494, 88.499], s25: [88.499, 91.757], s26: [91.757, 95.843], s27: [95.843, 99.663], s28: [99.663, 102.662],
+} as const;
+type K = keyof typeof S;
+const on = (t: number, s: K) => t >= S[s][0] && t < S[s][1];
+
+// ================= fontes =================
+const useFonts = () => {
+  const [h] = useState(() => delayRender('fontes'));
+  useEffect(() => {
+    const ff = (fam: string, file: string, weight: string, style = 'normal') => new FontFace(fam, `url(${staticFile('fonts/' + file)})`, {weight, style});
+    const f = [
+      ff('Helv', 'Helvetica.ttf', '400'), ff('Helv', 'Helvetica-Bold.ttf', '700'),
+      ff('Aktiv', 'AktivGrotesk-Medium.otf', '500'), ff('Aktiv', 'AktivGrotesk-Bold.otf', '700'), ff('Aktiv', 'AktivGrotesk-XBold.otf', '800'), ff('Aktiv', 'AktivGrotesk-Black.otf', '900'),
+      ff('PlakC', 'Neue Plak Condensed Bold.ttf', '700'), ff('PlakC', 'Neue Plak Condensed Black.ttf', '900'),
+      ff('EBG', 'EBGaramond-Italic.ttf', '400', 'italic'), ff('AGar', 'AppleGaramond-Italic.ttf', '400', 'italic'),
+    ];
+    Promise.all(f.map((x) => x.load())).then((l) => {
+      l.forEach((x) => (document.fonts as any).add(x));
+      return document.fonts.ready;
+    }).then(() => continueRender(h));
+  }, [h]);
+};
+const heavy = (size: number, color: string): React.CSSProperties => ({
+  fontFamily: `${TM.head}, ${HELV}`, fontWeight: TM.headW, fontSize: size, color, letterSpacing: size * TM.track, lineHeight: 0.92,
+  WebkitTextStroke: TM.fake ? `${size * 0.028}px ${color}` : undefined,
+});
+// encolhe o título até caber na largura (padrão 800 px, dentro da área útil)
+let cv: CanvasRenderingContext2D | null = null;
+const largura = (s: string, size: number) => {
+  if (!cv) cv = document.createElement('canvas').getContext('2d');
+  cv!.font = `${TM.headW} ${size}px ${TM.head}`;
+  return cv!.measureText(s).width + size * TM.track * (s.length - 1) + (TM.fake ? size * 0.03 : 0);
+};
+const fit = (s: string, size: number, max = 800) => Math.min(size, (size * max) / Math.max(1, largura(s, size)));
+const heavyFit = (s: string, size: number, color: string, max = 760) => heavy(fit(s, size, max), color);
+const bold = (size: number, color = INK): React.CSSProperties => ({fontFamily: HELV, fontWeight: TM.bodyW, fontSize: size, color, letterSpacing: -size * 0.02});
+const serif = (size: number, color = RED): React.CSSProperties => ({fontFamily: SERIF, fontStyle: 'italic', fontWeight: 400, fontSize: size * TM.serifScale, color});
+
+// ================= gravação (sem luz artificial; recorte só onde há texto atrás da cabeça) =================
+const FACE = '494px 912px';
+const GRADE = 'contrast(1.08) saturate(0.9) brightness(0.93)';
+const LIMITES = [...CUTS, ...Object.values(S).map((x) => x[0] as number)].sort((a, b) => a - b);
+const SOCOS = [48, 169, 192, 227, 258, 267, 295, 304, 317, 344, 352, 374];
+const camScale = (t: number, base: number) => {
+  const i = CUTS.filter((c) => c <= t + 0.001).length;
+  let s = base * (i % 2 ? 1.12 : 1);
+  // socos: cada palavra forte aproxima ~5% em 7 quadros (começa rápido, freia); os seguintes alternam
+  SOCOS.forEach((w, n) => {
+    const fim = LIMITES.find((b) => b > ws(w) + 0.01) ?? 999; // o soco vale até o próximo corte ou troca de cena
+    if (t >= ws(w) - 0.04 && t < fim) s *= 1 + (n % 2 ? -0.035 : 0.05) * k(t, ws(w) - 0.04, 7 / FPS, E.freio);
+  });
+  // abertura do vídeo: começa 25% mais perto e afasta em ~30 quadros
+  s *= 1 + 0.25 * (1 - k(t, 0, 1.0, E.freio));
+  return Math.min(s, base * 1.4);
+};
+// lim: limites da cena. Na transição, o vídeo fica parado no 1º quadro da tomada que entra / no último da que sai,
+// para a cena nova nunca mostrar a tomada anterior e pular no meio do efeito.
+// face tracking: o rosto é puxado para o alvo (x 540) e a câmera se aproxima devagar durante a fala (push);
+// a translação é limitada para a gravação sempre cobrir a tela
+const FTR = FT as [number, number, number][];
+const ALVO = [540, 770];
+const Cam: React.FC<{t: number; base: number; cut?: boolean; bump?: number; lim?: readonly [number, number]; push?: number}> = ({t, base, cut, bump = 0, lim, push = 0}) => {
+  const f0 = Math.round(t * FPS);
+  let f = f0;
+  if (lim) f = Math.max(Math.ceil(lim[0] * FPS - 1e-6), Math.min(Math.ceil(lim[1] * FPS - 1e-6) - 1, f0));
+  const [fx, fy] = FTR[Math.max(0, Math.min(FTR.length - 1, f))];
+  const pr = lim && push ? interpolate(f / FPS, [lim[0], lim[1]], [0, 1], {...cl, easing: E.geo}) : 0;
+  const sc = camScale(f / FPS, base) * (1 + bump) * (1 + push * pr);
+  const lx = (ALVO[0] - fx) * 0.85, ly = (ALVO[1] - fy) * 0.85;
+  const dx = Math.max((1080 - fx) * (1 - sc), Math.min(fx * (sc - 1), lx));
+  const dy = Math.max((1920 - fy) * (1 - sc), Math.min(fy * (sc - 1), ly));
+  const v = (
+    <AbsoluteFill style={{transform: `translate(${dx}px, ${dy}px) scale(${sc})`, transformOrigin: `${fx}px ${fy}px`, filter: GRADE}}>
+      {cut ? <OffthreadVideo src={staticFile('video/pessoa.webm')} transparent muted /> : <OffthreadVideo src={staticFile('video/rosto.mov')} muted />}
+    </AbsoluteFill>
+  );
+  return f === f0 ? v : <Freeze frame={f}>{v}</Freeze>;
+};
+const Degrade: React.FC = () => (
+  <>
+    <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(0,0,0,0.30) 0%, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 46%, rgba(0,0,0,0.72) 76%, rgba(0,0,0,0.93) 100%)'}} />
+    <AbsoluteFill style={{boxShadow: 'inset 0 0 200px rgba(0,0,0,0.45)'}} />
+  </>
+);
+const Talk: React.FC<{t: number; s: K; base?: number; behind?: React.ReactNode; blurOut?: boolean; bump?: number; circulo?: boolean; children?: React.ReactNode}> = ({t, s, base = 1.0, behind, blurOut, bump, circulo, children}) => {
+  const [t0, t1] = S[s];
+  // saída: desfoca em ~4 quadros; abertura do vídeo: entra desfocado e ganha foco em ~12 quadros
+  const b = (blurOut ? 0 : 0) + (t0 === 0 ? 16 * (1 - k(t, 0, 0.4, E.freio)) : 0);
+  const circ = circulo ? k(t, t1 - 0.12, 0.12, E.arranque) : 0;
+  return (
+    <AbsoluteFill style={{backgroundColor: '#000', filter: b ? `blur(${b}px)` : undefined}}>
+      <Cam t={t} base={base} bump={bump} lim={S[s]} push={behind ? 0 : 0.1} />
+      {behind}
+      {behind && <Cam t={t} base={base} bump={bump} cut lim={S[s]} push={0} />}
+      <Degrade />
+      {children}
+      {circ > 0 && <div style={{position: 'absolute', left: 540 - 1200 * circ, top: 900 - 1200 * circ, width: 2400 * circ, height: 2400 * circ, borderRadius: '50%', background: PAPER}} />}
+    </AbsoluteFill>
+  );
+};
+
+// ================= legenda: entra de baixo com desfoque (pop-up blur) =================
+type Frase = {a: number; b: number; y: number; ser?: number[]; big?: number[]; red?: number[]; size?: number; claro?: boolean; forte?: number[]};
+const Legenda: React.FC<{t: number; frases: Frase[]; fim: number}> = ({t, frases, fim}) => {
+  const i = frases.findIndex((f, j) => t >= ws(f.a) - 0.05 && t < (j + 1 < frases.length ? ws(frases[j + 1].a) - 0.05 : fim));
+  if (i < 0) return null;
+  const f = frases[i];
+  const size = f.size ?? 60;
+  return (
+    <div style={{position: 'absolute', left: 120, width: 840, top: f.y - size, textAlign: 'center', lineHeight: 1.15}}>
+      {words.slice(f.a, f.b + 1).map((w, n) => {
+        const j = f.a + n;
+        const p = k(t, w.s - 0.06, 0.24, E.freio);
+        const sr = f.ser?.includes(j);
+        const ft = f.forte?.includes(j);
+        const sz = (f.big?.includes(j) ? 1.22 : 1) * (sr ? size * 1.2 : ft ? size * 1.45 : size);
+        return (
+          <span key={j} style={{display: 'inline-block', margin: '0 9px', opacity: p, filter: `blur(${(1 - p) * 15}px)`, transform: `translateY(${(1 - p) * 26}px) scale(${0.9 + 0.1 * p})`, fontFamily: sr ? SERIF : ft ? `${TM.head}, ${HELV}` : HELV, fontStyle: sr ? 'italic' : 'normal', fontWeight: sr ? 400 : ft ? TM.headW : TM.bodyW, fontSize: sr ? sz * TM.serifScale : sz, color: f.claro ? (f.red?.includes(j) ? RED : INK) : f.red?.includes(j) ? VIVO : '#fff', letterSpacing: sr ? 0 : -1, textShadow: f.claro ? '0 2px 12px rgba(255,255,255,0.35)' : f.red?.includes(j) ? '0 0 22px rgba(255,46,64,0.45), 0 3px 14px rgba(0,0,0,0.6)' : '0 3px 14px rgba(0,0,0,0.55)'}}>
+            {ft ? w.w.replace(/[.,]/g, '').toUpperCase() : w.w}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
+// ================= gráficos =================
+// fundo do Joseph: degradê suave + textura leve + sombra projetada
+const Papel: React.FC = () => (
+  <AbsoluteFill style={{backgroundColor: PAPER}}>
+    <AbsoluteFill style={{backgroundImage: 'linear-gradient(rgba(23,24,28,0.045) 2px, transparent 2px), linear-gradient(90deg, rgba(23,24,28,0.045) 2px, transparent 2px)', backgroundSize: '68px 68px', backgroundPosition: '22px 10px'}} />
+    <AbsoluteFill style={{background: 'radial-gradient(ellipse 62% 48% at 50% 46%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 72%)'}} />
+    <AbsoluteFill style={{background: 'linear-gradient(118deg, rgba(60,40,30,0) 40%, rgba(60,40,30,0.07) 55%, rgba(60,40,30,0) 70%), radial-gradient(ellipse 120% 90% at 50% 50%, rgba(0,0,0,0) 58%, rgba(60,40,30,0.12) 100%)'}} />
+    <svg width="1080" height="1920" style={{position: 'absolute', opacity: 0.07, mixBlendMode: 'multiply'}}>
+      <filter id="grao"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" /><feColorMatrix type="saturate" values="0" /></filter>
+      <rect width="1080" height="1920" filter="url(#grao)" />
+    </svg>
+  </AbsoluteFill>
+);
+
+const Estrela: React.FC<{x: number; y: number; size: number; t: number; t0: number; blur: number; seed: number}> = ({x, y, size, t, t0, blur, seed}) => {
+  const p = k(t, t0, 0.45, E.freio);
+  const fx = Math.sin(t * 1.2 + seed) * 12, fy = Math.cos(t * 1.0 + seed) * 16, r = Math.sin(t * 0.8 + seed) * 10;
+  return (
+    <svg style={{position: 'absolute', left: x - size / 2 + fx, top: y - size / 2 + fy, opacity: p, transform: `scale(${0.6 + 0.4 * p}) rotate(${r + (1 - p) * -30}deg)`, filter: `blur(${blur}px)`}} width={size} height={size} viewBox="-50 -50 100 100">
+      <defs><linearGradient id={`e${seed}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FF8A8F" /><stop offset="1" stopColor={RED} /></linearGradient></defs>
+      <path d="M0,-50 C5,-12 12,-5 50,0 C12,5 5,12 0,50 C-5,12 -12,5 -50,0 C-12,-5 -5,-12 0,-50Z" fill={`url(#e${seed})`} />
+    </svg>
+  );
+};
+const Estrelas: React.FC<{t: number; t0: number; lado?: 'e' | 'd'; seed: number}> = ({t, t0, lado = 'e', seed}) => (
+  <>
+    <Estrela x={lado === 'e' ? 120 : 950} y={250} size={280} t={t} t0={t0} blur={6} seed={seed} />
+    <Estrela x={lado === 'e' ? 970 : 100} y={1610} size={80} t={t} t0={t0 + 0.12} blur={2} seed={seed + 1} />
+  </>
+);
+
+// celular no canto com o vídeo, para profundidade
+const CelularCanto: React.FC<{t: number; t0: number}> = ({t, t0}) => {
+  const p = k(t, t0 + 0.05, 0.55, E.freio);
+  const drift = Math.sin(t * 0.9) * 6;
+  return (
+    <div style={{position: 'absolute', left: 790, top: 1390 + (1 - p) * 260 + drift, width: 380, height: 760, borderRadius: 56, background: '#0A0A0C', padding: 14, transform: `rotate(${-9 + (1 - p) * -6 + drift * 0.2}deg)`, boxShadow: '0 40px 80px rgba(0,0,0,0.35)', filter: 'blur(2px)', opacity: p}}>
+      <div style={{position: 'relative', width: '100%', height: '100%', borderRadius: 44, overflow: 'hidden'}}>
+        <div style={{position: 'absolute', left: -270, top: -250, width: 1080, height: 1920, transform: 'scale(0.62)', transformOrigin: FACE, filter: GRADE}}>
+          <OffthreadVideo src={staticFile('video/rosto.mov')} muted />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const Grafico: React.FC<{t: number; s: K; out?: boolean; fundo?: React.ReactNode; children: React.ReactNode}> = ({t, s, out = true, fundo, children}) => {
+  const [t0, t1] = S[s];
+  const i = out ? 1 : 1, o = 0;
+  const drift = 0.01 * Math.min(1, (t - t0) / Math.max(1, t1 - t0));
+  return (
+    <AbsoluteFill>
+      {fundo ?? <Papel />}
+      <AbsoluteFill style={{transform: `scale(${1.04 - 0.04 * i + drift})`, filter: `blur(${(1 - i) * 18 + o * 16}px)`, opacity: 1 - o}}>{children}</AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+// fundo alternativo do Joseph: cor da marca com faixas de luz diagonais
+const FundoCor: React.FC<{t: number}> = ({t}) => (
+  <AbsoluteFill style={{background: 'radial-gradient(ellipse 90% 70% at 40% 35%, #E8293A 0%, #B10F1E 55%, #6E0812 100%)'}}>
+    <AbsoluteFill style={{background: `repeating-linear-gradient(118deg, rgba(255,255,255,0) 0px, rgba(255,255,255,0) 90px, rgba(255,255,255,0.10) 140px, rgba(255,255,255,0) 210px)`, filter: 'blur(18px)', transform: `translateX(${t * 6}px)`}} />
+    <AbsoluteFill style={{boxShadow: 'inset 0 0 260px rgba(40,0,6,0.55)'}} />
+  </AbsoluteFill>
+);
+
+// elemento que entra no lugar: posição de baixo + desfoque + opacidade (começa rápido, termina devagar)
+const Rev: React.FC<{t: number; at: number; d?: number; y?: number; sc?: number; style?: React.CSSProperties; children: React.ReactNode}> = ({t, at, d = 0.26, y = 26, sc = 0.05, style, children}) => {
+  const p = k(t, at, d, E.freio);
+  return <div style={{...style, opacity: p, filter: `blur(${(1 - p) * 18}px)`, transform: `translateY(${(1 - p) * y}px) scale(${1 - sc * (1 - p)})`}}>{children}</div>;
+};
+const Pal: React.FC<{t: number; i: number; style?: React.CSSProperties; lower?: boolean; children?: React.ReactNode}> = ({t, i, style, lower = true, children}) => (
+  <Rev t={t} at={ws(i) - 0.06} style={{display: 'inline-block', margin: '0 8px', ...style}}>{children ?? (lower ? words[i].w.toLowerCase() : words[i].w)}</Rev>
+);
+
+// ================= ícones e peças =================
+const ico = {stroke: '#fff', strokeWidth: 5, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const};
+const Icone: React.FC<{k: string; c?: string}> = ({k: n, c}) => {
+  const st = c ? {...ico, stroke: c} : ico;
+  switch (n) {
+    case 'voz': return <g {...st}><rect x="-12" y="-30" width="24" height="38" rx="12" /><path d="M-22,-2 A22,22 0 0 0 22,-2" /><path d="M0,20 V30 M-12,30 H12" /></g>;
+    case 'guitarra': return <g {...st}><circle cx="-8" cy="14" r="14" /><circle cx="6" cy="0" r="10" /><path d="M10,-6 L30,-28" /><path d="M26,-32 l8,8" /></g>;
+    case 'teclado': return <g {...st}><rect x="-30" y="-20" width="60" height="40" rx="5" /><path d="M-15,-20 V20 M0,-20 V20 M15,-20 V20" /><path d="M-8,-20 V4 M8,-20 V4" strokeWidth={8} /></g>;
+    case 'bateria': return <g {...st}><ellipse cx="0" cy="-10" rx="26" ry="9" /><path d="M-26,-10 V14 A26,9 0 0 0 26,14 V-10" /><path d="M-30,-34 L-8,-16 M30,-34 L8,-16" /></g>;
+    case 'baixo': return <g {...st}><circle cx="-10" cy="16" r="12" /><circle cx="2" cy="4" r="8" /><path d="M6,0 L32,-32" /><path d="M28,-36 l8,8" /><path d="M-16,12 l10,8" /></g>;
+    case 'musica': return <g {...st}><path d="M-10,18 V-26 L24,-32 V12" /><circle cx="-18" cy="18" r="9" /><circle cx="16" cy="12" r="9" /></g>;
+    case 'monitor': return <g {...st}><rect x="-22" y="-32" width="44" height="64" rx="6" /><circle cx="0" cy="10" r="12" /><circle cx="0" cy="-16" r="6" /></g>;
+    case 'placa': return <g {...st}><rect x="-32" y="-16" width="64" height="32" rx="6" /><circle cx="-14" cy="0" r="7" /><circle cx="8" cy="0" r="7" /><path d="M22,-6 V6" /></g>;
+    case 'mix': return <g {...st}><path d="M-20,-28 V28 M0,-28 V28 M20,-28 V28" /><rect x="-27" y="4" width="14" height="10" rx="3" fill={c ?? '#fff'} /><rect x="-7" y="-14" width="14" height="10" rx="3" fill={c ?? '#fff'} /><rect x="13" y="10" width="14" height="10" rx="3" fill={c ?? '#fff'} /></g>;
+    case 'master': return <g {...st}><circle r="26" /><path d="M0,0 L14,-16" /><path d="M-30,24 h60" /></g>;
+    case 'down': return <g {...st}><path d="M0,-28 V18 M-16,4 L0,20 L16,4" /><path d="M-26,28 H26" /></g>;
+    case 'clique': return <g {...st}><path d="M-18,30 L-8,-30 H8 L18,30 Z" /><path d="M0,16 L14,-22" /><circle cx="6" cy="-2" r="5" /></g>;
+    case 'reg': return <g {...st}><path d="M-26,26 L18,-18" /><circle cx="22" cy="-22" r="6" /><path d="M-30,-20 q10,-10 20,0 t20,0" /></g>;
+    case 'pessoa': return <g {...st}><circle cx="0" cy="-12" r="13" /><path d="M-24,28 C-24,6 24,6 24,28" /></g>;
+    case 'cadeado': return <g {...st}><rect x="-20" y="-4" width="40" height="32" rx="6" /><path d="M-12,-4 V-14 A12,12 0 0 1 12,-14 V-4" /></g>;
+    case 'aberto': return <g {...st}><rect x="-20" y="-4" width="40" height="32" rx="6" /><path d="M-12,-4 V-14 A12,12 0 0 1 12,-14 V-18" transform="translate(16,-4)" /></g>;
+    default: return <g {...st}><circle r="20" /></g>;
+  }
+};
+const Disco: React.FC<{k: string; d: number; off?: boolean}> = ({k: n, d, off}) => (
+  <div style={{width: d, height: d, borderRadius: d, background: off ? '#C9CBD1' : 'radial-gradient(circle at 35% 28%, #FF7A82 0%, #E3202F 52%, #A50F1D 100%)', boxShadow: off ? 'none' : '0 14px 32px rgba(227,32,47,0.30), inset 0 2px 0 rgba(255,255,255,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0}}>
+    <svg width={d * 0.6} height={d * 0.6} viewBox="-40 -40 80 80"><Icone k={n} /></svg>
+  </div>
+);
+const Card: React.FC<{style?: React.CSSProperties; children: React.ReactNode}> = ({style, children}) => (
+  <div style={{background: '#fff', borderRadius: 32, boxShadow: '0 26px 60px rgba(23,24,28,0.13), 0 2px 0 rgba(255,255,255,0.8) inset', ...style}}>{children}</div>
+);
+const Vidro: React.FC<{style?: React.CSSProperties; children: React.ReactNode}> = ({style, children}) => (
+  <div style={{position: 'relative', background: 'linear-gradient(160deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.06) 38%, rgba(20,20,24,0.42) 100%)', border: '1.5px solid rgba(255,255,255,0.30)', borderRadius: 34, backdropFilter: 'blur(26px) saturate(1.7)', boxShadow: '0 30px 60px rgba(0,0,0,0.40), inset 0 1.5px 0 rgba(255,255,255,0.55), inset 0 -1px 0 rgba(255,255,255,0.10), inset 0 0 30px rgba(255,255,255,0.05)', fontFamily: HELV, color: '#fff', overflow: 'hidden', isolation: 'isolate', ...style}}>
+    <div style={{position: 'absolute', left: 0, top: 0, right: 0, height: '55%', zIndex: -1, background: 'linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0))', pointerEvents: 'none'}} />
+    {children}
+  </div>
+);
+const Barras: React.FC<{n: number; seed: number; color: string; h: number; t: number; w?: number; vivo?: boolean}> = ({n, seed, color, h, t, w = 6, vivo = true}) => (
+  <div style={{display: 'flex', alignItems: 'center', gap: 4, height: h}}>
+    {Array.from({length: n}).map((_, i) => {
+      const v = 0.22 + 0.78 * Math.abs(Math.sin(i * 1.7 + seed) * Math.cos(i * 0.6 + seed * 2));
+      const live = vivo ? 0.82 + 0.18 * Math.sin(t * 9 + i) : 1;
+      return <div key={i} style={{width: w, height: Math.max(4, h * v * live), borderRadius: w, background: color}} />;
+    })}
+  </div>
+);
+const Pilula: React.FC<{t: number; at: number; n: string; label: string; top: number}> = ({t, at, n, label, top}) => {
+  const p = k(t, at, 0.32, E.passa);
+  return (
+    <div style={{position: 'absolute', left: CX, top, transform: `translateX(-50%) scale(${0.7 + 0.3 * Math.min(1.1, p)})`, opacity: Math.min(1, p * 1.4), filter: `blur(${Math.max(0, 1 - p) * 12}px)`}}>
+      <Vidro style={{display: 'flex', alignItems: 'center', gap: 18, padding: '14px 30px 14px 14px', borderRadius: 60, border: '1.5px solid rgba(255,120,128,0.45)', boxShadow: '0 0 36px rgba(227,32,47,0.30), 0 20px 40px rgba(0,0,0,0.4)'}}>
+        <div style={{width: 58, height: 58, borderRadius: 58, background: RED, display: 'flex', alignItems: 'center', justifyContent: 'center', ...bold(32, '#fff')}}>{n}</div>
+        <div style={{...bold(40, '#fff'), whiteSpace: 'nowrap'}}>{label}</div>
+      </Vidro>
+    </div>
+  );
+};
+const Atras: React.FC<{t: number; linhas: [string, number, string, 'heavy' | 'serif', number][]; top: number; sai?: number}> = ({t, linhas, top, sai}) => {
+  const o = sai ? k(t, sai, 0.25, APPLE) : 0;
+  return (
+    <div style={{position: 'absolute', left: 120, width: 840, top, textAlign: 'center', opacity: 1 - o, filter: o ? `blur(${o * 22}px)` : undefined}}>
+      {linhas.map(([s, at, color, tipo, size], i) => {
+        const p = k(t, at - 0.06, 0.28, E.freio);
+        const st = {...(tipo === 'serif' ? {...serif(size, color), lineHeight: 0.9} : heavyFit(s, size, color, 820)), whiteSpace: 'nowrap' as const};
+        return <div key={i} style={{...st, opacity: p, filter: `blur(${(1 - p) * 16}px)`, transform: `scale(${1.18 - 0.18 * p})`}}>{s}</div>;
+      })}
+    </div>
+  );
+};
+
+// card de interface que desliza por trás da cabeça, no alto do quadro (técnica do Joseph)
+const CardAtras: React.FC<{t: number; at: number}> = ({t, at}) => {
+  const p = k(t, at, 0.4, E.freio);
+  const mods = ['Instalação e configuração', 'Gravação no Reaper', 'Mix & Master', 'VS ao vivo'];
+  return (
+    <div style={{position: 'absolute', left: 540 - 330, width: 660, top: 300 - (1 - p) * 120, opacity: p, filter: `blur(${(1 - p) * 14}px)`}}>
+      <Card style={{padding: '22px 26px'}}>
+        <div style={{...bold(30, RED), letterSpacing: 2}}>TREINAMENTO VS</div>
+        {mods.map((m, i) => (
+          <div key={m} style={{display: 'flex', alignItems: 'center', gap: 14, marginTop: 12, opacity: k(t, at + 0.15 + i * 0.08, 0.25)}}>
+            <div style={{width: 40, height: 40, borderRadius: 40, background: RED, ...bold(22, '#fff'), display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{i + 1}</div>
+            <div style={bold(30)}>{m}</div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+};
+// elipse desenhada à mão em volta de um destaque
+// elipse desenhada em volta da palavra, junto com ela: mede a palavra (serifada) e desenha o traço em movimento circular
+// (o tracejado com vectorEffect não animava: a elipse aparecia inteira antes da palavra)
+const largS = (s: string, size: number) => {
+  if (!cv) cv = document.createElement('canvas').getContext('2d');
+  cv!.font = `italic 400 ${size * TM.serifScale}px ${SERIF}`;
+  return cv!.measureText(s).width;
+};
+const ElipseFit: React.FC<{t: number; at: number; palavra: string; size: number}> = ({t, at, palavra, size}) => {
+  const p = k(t, at, 0.55, E.geo);
+  if (p <= 0) return null;
+  const w = largS(palavra, size) * 1.16, h = size * 0.95;
+  const gira = -14 * (1 - p); // a elipse gira um pouco enquanto é desenhada
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{position: 'absolute', left: '50%', top: '54%', marginLeft: -w / 2, marginTop: -h / 2, overflow: 'visible', pointerEvents: 'none', transform: `rotate(${gira}deg)`}}>
+      <path d={`M ${w * 0.55} ${h * 0.04} C ${w * 1.04} ${h * 0.02}, ${w * 1.06} ${h * 0.98}, ${w * 0.5} ${h} C ${w * -0.02} ${h * 1.02}, ${w * -0.04} ${h * 0.08}, ${w * 0.6} ${h * 0.1}`}
+        fill="none" stroke={RED} strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - p} />
+    </svg>
+  );
+};
+
+// R$ 127 atrás da cabeça: pílula vermelha que entra com impulso, número contando até 127 e um brilho passando
+const Preco: React.FC<{t: number; at: number; sai: number}> = ({t, at, sai}) => {
+  const p = k(t, at - 0.06, 0.42, E.passa);
+  const n = Math.round(interpolate(t, [at, at + 0.6], [0, 127], {...cl, easing: E.pico}));
+  const fim = at + 0.6;
+  const bate = k(t, fim, 0.22, E.passa) - k(t, fim + 0.22, 0.25, E.geo); // pulso quando chega em 127
+  const brilho = interpolate(t, [fim + 0.05, fim + 0.55], [-40, 140], cl);
+  const o = k(t, sai, 0.25, APPLE);
+  return (
+    <div style={{position: 'absolute', left: 0, width: 1080, top: 300, display: 'flex', justifyContent: 'center', opacity: Math.min(1, p * 1.5) * (1 - o), filter: `blur(${Math.max(0, 1 - p) * 16 + o * 22}px)`}}>
+      <div style={{position: 'relative', display: 'flex', alignItems: 'baseline', gap: 14, padding: '6px 44px 14px', borderRadius: 44, overflow: 'hidden',
+        background: 'linear-gradient(180deg, #FF3B4C, #C9121F)', boxShadow: `0 0 ${40 + 40 * bate}px rgba(255,46,64,${0.45 + 0.35 * bate}), 0 24px 50px rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,255,255,0.4)`,
+        transform: `scale(${(0.55 + 0.45 * Math.min(1.12, p)) * (1 + 0.08 * bate)}) rotate(${-3 * (1 - Math.min(1, p))}deg)`}}>
+        <span style={bold(92, '#fff')}>R$</span>
+        <span style={{...heavy(210, '#fff'), fontVariantNumeric: 'tabular-nums', minWidth: 330, textAlign: 'left'}}>{n}</span>
+        <div style={{position: 'absolute', top: 0, bottom: 0, left: `${brilho}%`, width: '28%', background: 'linear-gradient(100deg, rgba(255,255,255,0), rgba(255,255,255,0.55), rgba(255,255,255,0))', transform: 'skewX(-18deg)'}} />
+      </div>
+    </div>
+  );
+};
+const Elipse: React.FC<{t: number; at: number; w: number; h: number}> = ({t, at, w, h}) => {
+  const p = k(t, at, 0.4, E.freio);
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{position: 'absolute', left: -w * 0.08, top: -h * 0.18, overflow: 'visible', pointerEvents: 'none'}}>
+      <path d={`M ${w * 0.55} ${h * 0.06} C ${w * 1.05} ${h * 0.02}, ${w * 1.08} ${h * 1.0}, ${w * 0.5} ${h * 1.02} C ${w * -0.02} ${h * 1.04}, ${w * -0.04} ${h * 0.08}, ${w * 0.6} ${h * 0.12}`}
+        fill="none" stroke={RED} strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - p} />
+    </svg>
+  );
+};
+
+// ================= cenas (IMG_4741: o sistema que faz o VS da igreja) =================
+const Janela: React.FC<{titulo: React.ReactNode; style?: React.CSSProperties; children: React.ReactNode}> = ({titulo, style, children}) => (
+  <div style={{borderRadius: 24, overflow: 'hidden', background: '#1C1D22', boxShadow: '0 30px 70px rgba(23,24,28,0.30)', fontFamily: HELV, ...style}}>
+    <div style={{display: 'flex', alignItems: 'center', gap: 10, padding: '14px 20px', background: '#26272D'}}>
+      {['#FF5F57', '#FEBC2E', '#28C840'].map((x) => <div key={x} style={{width: 16, height: 16, borderRadius: 16, background: x}} />)}
+      <div style={{...bold(24, '#C9CBD1'), marginLeft: 14}}>{titulo}</div>
+    </div>
+    {children}
+  </div>
+);
+// linha de track: rótulo + forma de onda que cresce a partir de "at"
+const Faixa: React.FC<{t: number; at: number; n: string; l: string; seed: number; h?: number; cor?: string; escuro?: boolean; tag?: React.ReactNode; cresce?: number}> = ({t, at, n, l, seed, h = 80, cor = RED, escuro = true, tag, cresce = 0.7}) => {
+  const r = k(t, at, 0.3, E.freio);
+  const g = k(t, at + 0.05, cresce, E.geo);
+  return (
+    <div style={{display: 'flex', alignItems: 'center', height: h, borderBottom: escuro ? '1px solid #2A2C32' : '1px solid #EEEFF1', opacity: r, filter: `blur(${(1 - r) * 10}px)`, transform: `translateX(${(1 - r) * -24}px)`}}>
+      <div style={{width: 230, display: 'flex', alignItems: 'center', gap: 12, padding: '0 16px', height: '100%', background: escuro ? '#222329' : 'transparent', flexShrink: 0}}>
+        <Disco k={n} d={h * 0.58} />
+        <div style={{...bold(h * 0.33, escuro ? '#E6E7EA' : INK), whiteSpace: 'nowrap'}}>{l}</div>
+      </div>
+      <div style={{position: 'relative', flex: 1, height: '100%'}}>
+        <div style={{position: 'absolute', left: 10, top: h * 0.17, bottom: h * 0.17, width: `${g * 94}%`, borderRadius: 10, background: escuro ? cor : `rgba(227,32,47,0.12)`, overflow: 'hidden', display: 'flex', alignItems: 'center', paddingLeft: 8}}>
+          <Barras n={44} seed={seed} color={escuro ? 'rgba(255,255,255,0.78)' : RED} h={h * 0.46} t={t} w={4} vivo={false} />
+        </div>
+        {tag && <div style={{position: 'absolute', right: 12, top: '50%', transform: `translateY(-50%) scale(${0.6 + 0.4 * Math.min(1.1, k(t, at + 0.15, 0.3, E.passa))})`, opacity: k(t, at + 0.15, 0.2)}}>{tag}</div>}
+      </div>
+    </div>
+  );
+};
+const Selo: React.FC<{children: React.ReactNode; cor?: string}> = ({children, cor = RED}) => (
+  <div style={{padding: '6px 14px', borderRadius: 20, background: cor, ...bold(22, '#fff'), letterSpacing: 1, whiteSpace: 'nowrap', boxShadow: '0 6px 16px rgba(227,32,47,0.35)'}}>{children}</div>
+);
+
+
+// LN Stems atrás da cabeça, as duas palavras na mesma linha (empilhadas, "Stems" sumia atrás do cabelo)
+const AtrasLinha: React.FC<{t: number; sai: number}> = ({t, sai}) => {
+  const o = k(t, sai, 0.25, APPLE);
+  const pa = (at: number) => { const q = k(t, at - 0.06, 0.28, E.freio); return {opacity: q, filter: `blur(${(1 - q) * 16}px)`, transform: `scale(${1.18 - 0.18 * q})`, display: 'inline-block'}; };
+  return (
+    <div style={{position: 'absolute', left: 120, width: 840, top: 330, textAlign: 'center', whiteSpace: 'nowrap', opacity: 1 - o, filter: o ? `blur(${o * 22}px)` : undefined}}>
+      <span style={{...heavy(160, DEEP), ...pa(ws(111)), marginRight: 24}}>LN</span>
+      <span style={{...serif(166, RED), lineHeight: 0.9, ...pa(ws(112))}}>Stems</span>
+    </div>
+  );
+};
+// ================= cenas (IMG_4807: os trabalhos que você já viu e não sabia que eram meus) =================
+// gravação de tela (sem áudio) que começa a tocar em "at" a partir do segundo "off" do clipe
+const Clip: React.FC<{src: string; at: number; off?: number; style?: React.CSSProperties}> = ({src, at, off = 0, style}) => (
+  <Sequence from={Math.round(at * FPS)} layout="none">
+    <OffthreadVideo src={staticFile('video/' + src)} startFrom={Math.round(off * FPS)} muted style={{width: '100%', height: '100%', objectFit: 'cover', display: 'block', ...style}} />
+  </Sequence>
+);
+const Tela: React.FC<{titulo: React.ReactNode; src: string; at: number; off?: number; w: number; h: number; style?: React.CSSProperties}> = ({titulo, src, at, off, w, h, style}) => (
+  <Janela titulo={titulo} style={{width: w, ...style}}>
+    <div style={{width: w, height: h, overflow: 'hidden', background: '#111'}}><Clip src={src} at={at} off={off} /></div>
+  </Janela>
+);
+// os 4 trabalhos lado a lado (gancho e "todos esses meus projetos")
+const PROJ: [string, string, number][] = [['vst.mp4', 'VST Kevinho Acordeon', 2], ['rep.mp4', 'Repertório automático', 6], ['ln3.mp4', 'LN Stems', 0], ['maq.mp4', 'Máquina de VS', 1]];
+const Grade: React.FC<{t: number; t0: number; top: number; risca?: number}> = ({t, t0, top, risca}) => (
+  <div style={{position: 'absolute', left: CX - 410, width: 820, top, display: 'flex', flexWrap: 'wrap', gap: 20}}>
+    {PROJ.map(([src, nome, off], i) => {
+      const p = k(t, t0 + 0.08 + i * 0.1, 0.32, E.freio);
+      const x = risca ? k(t, risca + i * 0.07, 0.25, E.pico) : 0;
+      return (
+        <div key={src} style={{position: 'relative', width: 400, opacity: p, filter: `blur(${(1 - p) * 16}px) grayscale(${x * 0.85})`, transform: `translateY(${(1 - p) * 30}px) scale(${0.94 + 0.06 * p})`}}>
+          <Janela titulo={nome} style={{borderRadius: 20}}>
+            <div style={{width: 400, height: 200, overflow: 'hidden', background: '#111', position: 'relative'}}>
+              <Clip src={src} at={t0 - 0.2} off={off} />
+              {x > 0 && <div style={{position: 'absolute', inset: 0, background: `rgba(244,241,236,${0.45 * x})`}} />}
+            </div>
+          </Janela>
+          {x > 0.02 && (
+            <div style={{position: 'absolute', left: '50%', top: '56%', width: 96, height: 96, marginLeft: -48, marginTop: -48, borderRadius: 96, background: RED, display: 'flex', alignItems: 'center', justifyContent: 'center', ...bold(54, '#fff'), transform: `scale(${0.4 + 0.6 * Math.min(1.15, k(t, risca! + i * 0.07, 0.3, E.passa))})`, boxShadow: '0 12px 30px rgba(227,32,47,0.45)'}}>✕</div>
+          )}
+        </div>
+      );
+    })}
+  </div>
+);
+
+// S2: foi eu que desenvolvi (os 4 trabalhos rodando)
+const Cena2: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s2[0];
+  return (
+    <Grafico t={t} s="s2">
+      <Estrelas t={t} t0={t0} seed={1} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 330, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <div style={bold(70)}>{[14, 15, 16].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div style={{marginTop: 4}}>
+          {[17, 18].map((i) => <Pal key={i} t={t} i={i} style={bold(96)} />)}
+          <Pal t={t} i={19} style={{...serif(170, RED), lineHeight: 0.9}}>eu</Pal>
+        </div>
+      </div>
+      <Grade t={t} t0={t0} top={620} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 1225, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={20} style={bold(84)} />
+        <Pal t={t} i={21} style={heavy(fit('DESENVOLVI', 150, 620), DEEP)}>DESENVOLVI</Pal>
+      </div>
+    </Grafico>
+  );
+};
+
+// S5: um dos mais utilizados no forró
+const Cena5: React.FC<{t: number}> = ({t}) => (
+  <Grafico t={t} s="s5">
+    <Estrelas t={t} t0={S.s5[0]} lado="d" seed={3} />
+    <div style={{position: 'absolute', left: 120, width: 840, top: 320, textAlign: 'center', whiteSpace: 'nowrap'}}>
+      <div style={bold(80)}>{[53, 54, 55].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+      <Pal t={t} i={56} style={{...heavy(220, DEEP), display: 'block', margin: '6px 0 0'}}>MAIS</Pal>
+      <Pal t={t} i={57} style={{...serif(176, RED), display: 'block', margin: '-10px 0 0', lineHeight: 0.95}}>utilizados</Pal>
+      <div style={{...bold(68), marginTop: 34}}>{[58, 59, 60, 61].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+      <Pal t={t} i={62} style={{...heavy(196, RED), display: 'block', margin: '4px 0 0'}}>FORRÓ</Pal>
+      <div style={{...bold(62, GRAY), marginTop: 2}}>{[63, 64, 65].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+      <div style={{...bold(68), marginTop: 40}}>{[66, 67, 68, 69].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+      <Pal t={t} i={70} style={{...serif(132, RED), lineHeight: 0.95, position: 'relative'}}>nacional<ElipseFit t={t} at={ws(70) + 0.05} palavra="nacional" size={132} /></Pal>
+    </div>
+  </Grafico>
+);
+
+// S6: repertório automático (escolhe a pasta e já pula para o projeto montado)
+const Cena6: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s6[0];
+  const c = k(t, t0 + 0.1, 0.4, E.freio);
+  return (
+    <Grafico t={t} s="s6">
+      <Estrelas t={t} t0={t0} seed={5} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 320, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={74} style={{...heavy(fit('REPERTÓRIO', 150, 760), INK), display: 'block', margin: 0}}>REPERTÓRIO</Pal>
+        <Pal t={t} i={75} style={{...serif(124, RED), display: 'block', margin: '-6px 0 0', lineHeight: 0.95}}>automático</Pal>
+      </div>
+      <div style={{position: 'absolute', left: CX - 380, top: 590, opacity: c, filter: `blur(${(1 - c) * 14}px)`, transform: `translateY(${(1 - c) * 30}px) scale(${0.95 + 0.05 * c})`}}>
+        <Tela titulo={<>Montar <span style={{color: '#FF6B72'}}>Repertório</span></>} src="rep.mp4" at={t0 - 0.1} w={760} h={594} />
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: 1252, textAlign: 'center', whiteSpace: 'nowrap', lineHeight: 1.05}}>
+        <div>
+          <Pal t={t} i={80} style={bold(72)} />
+          <Pal t={t} i={81} style={{...serif(116, RED), lineHeight: 0.9}}>horas</Pal>
+        </div>
+        <div>
+          {[82, 83, 84].map((i) => <Pal key={i} t={t} i={i} style={bold(72)} />)}
+          <Pal t={t} i={85} style={heavy(104, DEEP)}>DIAS</Pal>
+        </div>
+      </div>
+    </Grafico>
+  );
+};
+
+// S9: uma ferramenta inovadora que não existia no Reaper
+const Cena9: React.FC<{t: number}> = ({t}) => {
+  const p = k(t, ws(127) - 0.06, 0.34, E.passa);
+  return (
+    <Grafico t={t} s="s9">
+      <Estrelas t={t} t0={S.s9[0]} lado="d" seed={7} />
+      <div style={{position: 'absolute', left: 150, width: 790, top: 340}}>
+        <div style={{...bold(84), lineHeight: 1.1}}>{[113, 114].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+        <Rev t={t} at={ws(115) - 0.07} sc={0.06} style={{marginTop: 6, marginLeft: -6}}><span style={heavy(fit('INOVADORA', 230, 790), DEEP)}>INOVADORA</span></Rev>
+        <div style={{...bold(84), lineHeight: 1.1, marginTop: 30}}>{[116, 117].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+        <div style={{whiteSpace: 'nowrap'}}>{[118, 119].map((i) => <Pal key={i} t={t} i={i} style={{...serif(150, RED), margin: '0 26px 0 0', lineHeight: 0.95}} />)}</div>
+        <div style={{...bold(84), lineHeight: 1.1, marginTop: 18, whiteSpace: 'nowrap'}}>{[122, 123].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+        <Pal t={t} i={124} style={{...heavy(fit('REAPER', 170, 760), INK), margin: '0 0 0 -4px', display: 'block'}}>REAPER</Pal>
+      </div>
+      <div style={{position: 'absolute', left: 150, top: 1190, opacity: Math.min(1, p * 1.4), filter: `blur(${Math.max(0, 1 - p) * 12}px)`, transform: `scale(${0.7 + 0.3 * Math.min(1.1, p)})`, transformOrigin: 'left center'}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: 18, padding: '18px 36px 18px 18px', borderRadius: 70, background: 'linear-gradient(180deg, #F03140, #C9121F)', boxShadow: '0 18px 40px rgba(227,32,47,0.35), inset 0 2px 0 rgba(255,255,255,0.35)'}}>
+          <div style={{width: 70, height: 70, borderRadius: 70, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', ...bold(42, RED)}}>✓</div>
+          <div style={{...bold(56, '#fff'), whiteSpace: 'nowrap'}}>e eu fiz <span style={{...serif(78, '#fff')}}>funcionar</span></div>
+        </div>
+      </div>
+    </Grafico>
+  );
+};
+
+// S10: separa as tracks dentro do Reaper, sem internet (LN Stems aos 8 s)
+const Cena10: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s10[0];
+  const c = k(t, t0 + 0.05, 0.4, E.freio);
+  return (
+    <Grafico t={t} s="s10">
+      <Estrelas t={t} t0={t0} seed={9} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 330, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={132} style={heavy(150, INK)}>SEPARA</Pal>
+        <div style={{marginTop: -4}}>
+          <Pal t={t} i={133} style={bold(90)} />
+          <Pal t={t} i={134} style={{...serif(140, RED), lineHeight: 0.9}}>tracks</Pal>
+        </div>
+      </div>
+      <div style={{position: 'absolute', left: CX - 390, top: 640, opacity: c, filter: `blur(${(1 - c) * 14}px)`, transform: `translateY(${(1 - c) * 30}px) scale(${0.95 + 0.05 * c})`}}>
+        <Tela titulo={<>LN <span style={{color: '#FF6B72'}}>Stems</span> · Reaper</>} src="ln1.mp4" at={t0 - 0.1} w={780} h={553} />
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: 1290, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={139} style={heavy(120, RED)}>SEM</Pal>
+        <Pal t={t} i={140} style={{...serif(140, INK), lineHeight: 0.9}}>internet</Pal>
+      </div>
+    </Grafico>
+  );
+};
+
+// S12: clique, voz guia e mapa das músicas sem metrônomo (LN Stems aos 44 s), fundo vermelho
+const Cena12: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s12[0];
+  const c = k(t, t0 + 0.05, 0.4, E.freio);
+  const chips: [string, number][] = [['Clique', ws(149)], ['Voz guia', ws(150)]];
+  return (
+    <AbsoluteFill>
+      <FundoCor t={t} />
+      <div style={{position: 'absolute', left: CX - 400, top: 330, opacity: c, filter: `blur(${(1 - c) * 14}px)`, transform: `translateY(${(1 - c) * 30}px) scale(${0.95 + 0.05 * c})`}}>
+        <Tela titulo={<>LN Stems · <span style={{color: '#FF6B72'}}>Click e voz guia</span></>} src="ln2.mp4" at={t0 - 0.1} w={800} h={517} style={{boxShadow: '0 40px 90px rgba(30,0,4,0.5)'}} />
+      </div>
+      <div style={{position: 'absolute', left: 0, width: 1080, top: 950, display: 'flex', justifyContent: 'center', gap: 24}}>
+        {chips.map(([l, at]) => {
+          const p = k(t, at - 0.06, 0.32, E.passa);
+          return (
+            <div key={l} style={{opacity: Math.min(1, p * 1.4), filter: `blur(${Math.max(0, 1 - p) * 12}px)`, transform: `scale(${0.7 + 0.3 * Math.min(1.1, p)})`}}>
+              <Vidro style={{display: 'flex', alignItems: 'center', gap: 16, padding: '14px 34px 14px 14px', borderRadius: 60}}>
+                <div style={{width: 62, height: 62, borderRadius: 62, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', ...bold(36, RED)}}>✓</div>
+                <div style={{...bold(54, '#fff'), whiteSpace: 'nowrap'}}>{l}</div>
+              </Vidro>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: 1110, textAlign: 'center', whiteSpace: 'nowrap', lineHeight: 1.05}}>
+        <div style={bold(64, '#fff')}>{[154, 156, 159].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div>
+          <Pal t={t} i={160} style={heavy(104, '#fff')}>SEM</Pal>
+          <Pal t={t} i={161} style={{...serif(120, '#fff'), lineHeight: 0.9}}>metrônomo</Pal>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// S14: o vídeo encolhe para a tela do notebook e vira o Máquina de VS
+const Cena14: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s14[0];
+  const z = k(t, t0, 0.55, E.freio);
+  const SX = 150, SY = 590, SW = 780, SH = 488; // tela 16:10
+  const L = (a: number, b: number) => a + (b - a) * z;
+  const sc = L(1, 0.76);
+  const fx = L(494, SW / 2), fy = L(800, SH * 0.44);
+  const bz = k(t, t0 + 0.12, 0.42, E.freio);
+  const mq = k(t, ws(173) - 0.15, 0.35, APPLE);
+  return (
+    <AbsoluteFill>
+      <FundoCor t={t} />
+      <div style={{position: 'absolute', left: SX - 22, top: SY - 22, width: SW + 44, height: SH + 44, borderRadius: 30, background: '#0B0B0D', border: '2px solid #3A3B40', opacity: bz, boxShadow: '0 40px 90px rgba(30,0,4,0.5)'}}>
+        <div style={{position: 'absolute', left: '50%', top: 8, width: 8, height: 8, marginLeft: -4, borderRadius: 8, background: '#2A2B30'}} />
+      </div>
+      <div style={{position: 'absolute', left: SX - 70, width: SW + 140, top: SY + SH + 22, height: 30, opacity: bz, transform: `translateY(${(1 - bz) * 30}px)`}}>
+        <div style={{height: 26, borderRadius: '4px 4px 22px 22px', background: 'linear-gradient(180deg, #ECEDF0 0%, #C3C6CC 55%, #8E9198 100%)', boxShadow: '0 22px 40px rgba(30,0,4,0.45)'}} />
+        <div style={{position: 'absolute', left: '50%', top: 0, width: 160, height: 10, marginLeft: -80, borderRadius: '0 0 10px 10px', background: '#A7AAB1'}} />
+      </div>
+      <div style={{position: 'absolute', left: L(0, SX), top: L(0, SY), width: L(1080, SW), height: L(1920, SH), overflow: 'hidden', borderRadius: 6 * z}}>
+        <div style={{position: 'absolute', left: fx - 494 * sc, top: fy - 800 * sc, width: 1080, height: 1920, transform: `scale(${sc})`, transformOrigin: '0 0'}}>
+          <Cam t={t} base={1.0} lim={S.s14} />
+        </div>
+        <div style={{position: 'absolute', inset: 0, opacity: mq, filter: `blur(${(1 - mq) * 14}px)`}}><Clip src="maq.mp4" at={ws(173) - 0.2} off={0.5} /></div>
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: 380, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={173} style={heavy(118, '#fff')}>MÁQUINA</Pal>
+        <Pal t={t} i={174} style={serif(124, '#fff')}>de</Pal>
+        <Pal t={t} i={175} style={heavy(118, '#fff')}>VS</Pal>
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: SY + SH + 95, textAlign: 'center', whiteSpace: 'nowrap', lineHeight: 1.05}}>
+        <div style={bold(64, '#fff')}>{[177, 178, 179].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div>
+          {[180, 181, 182].map((i) => <Pal key={i} t={t} i={i} style={bold(70, '#fff')} />)}
+          <Pal t={t} i={183} style={serif(104, '#fff')}>ou</Pal>
+          <Pal t={t} i={184} style={serif(104, '#fff')}>não</Pal>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// S16: não depender mais de ninguém
+const Cena16: React.FC<{t: number}> = ({t}) => (
+  <Grafico t={t} s="s16">
+    <Estrelas t={t} t0={S.s16[0]} seed={11} />
+    <div style={{position: 'absolute', left: 150, width: 790, top: 520}}>
+      <div style={{...bold(84), lineHeight: 1.1}}>{[193, 194].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+      <Rev t={t} at={ws(195) - 0.07} sc={0.06} style={{marginTop: 6, marginLeft: -6}}><span style={heavy(fit('DEPENDER', 240, 790), DEEP)}>DEPENDER</span></Rev>
+      <div style={{whiteSpace: 'nowrap', marginTop: 4}}>
+        {[196, 197].map((i) => <Pal key={i} t={t} i={i} style={{...bold(84), margin: '0 20px 0 0'}} />)}
+        <Pal t={t} i={198} style={{...serif(134, RED), margin: 0, lineHeight: 0.9}}>ninguém</Pal>
+      </div>
+      <div style={{...bold(70), lineHeight: 1.1, marginTop: 22, whiteSpace: 'nowrap'}}>{[199, 200, 201, 202].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 18px 0 0'}} />)}</div>
+      <Pal t={t} i={203} style={{...heavy(170, RED), margin: 0, display: 'block'}}>SOM</Pal>
+      <div style={{whiteSpace: 'nowrap', marginTop: 8}}>
+        {[204, 205].map((i) => <Pal key={i} t={t} i={i} style={{...bold(70), margin: '0 18px 0 0'}} />)}
+        <Pal t={t} i={206} style={{...serif(106, RED), margin: 0, lineHeight: 0.9}}>ritmo</Pal>
+      </div>
+    </div>
+  </Grafico>
+);
+
+// S17: a provocação ("fez isso tudo e não estourou nenhuma música")
+const Cena17: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s17[0];
+  const q = k(t, t0 + 0.02, 0.35, E.passa);
+  return (
+    <Grafico t={t} s="s17">
+      <Estrelas t={t} t0={t0} lado="d" seed={13} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 560, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <div style={{...serif(300, RED), lineHeight: 0.6, height: 150, opacity: Math.min(1, q * 1.4), transform: `scale(${0.6 + 0.4 * Math.min(1.1, q)})`}}>“</div>
+        <div style={bold(84)}>{[207, 208, 209, 210].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div style={{...bold(84), marginTop: 8}}>{[211, 212, 213].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div style={{marginTop: 26}}>{[214, 215].map((i) => <Pal key={i} t={t} i={i} style={heavy(fit('NÃO ESTOUROU', 170, 800), DEEP)}>{words[i].w.toUpperCase()}</Pal>)}</div>
+        <div style={{marginTop: 10}}>
+          <Pal t={t} i={216} style={bold(80)} />
+          <Pal t={t} i={217} style={{...serif(124, RED), lineHeight: 0.9}}>música?</Pal>
+        </div>
+      </div>
+    </Grafico>
+  );
+};
+
+// S19: todos esses projetos, um fracasso, e uma música estourada
+const Cena19: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s19[0];
+  const hit = k(t, ws(253) - 0.06, 0.4, E.passa);
+  const st = k(t, ws(249) - 0.04, 0.3, E.passa);
+  return (
+    <Grafico t={t} s="s19">
+      <Estrelas t={t} t0={t0} seed={15} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 320, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <div style={bold(64)}>{[229, 230, 231, 232, 233].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <div style={{...bold(78), marginTop: 6}}>{[235, 236, 237, 238].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <Pal t={t} i={239} style={{...heavy(fit('PROJETOS', 170, 760), DEEP), display: 'block', margin: '4px 0 0'}}>PROJETOS</Pal>
+      </div>
+      <Grade t={t} t0={ws(239) - 0.15} top={680} risca={ws(249) - 0.05} />
+      {st > 0 && (
+        <div style={{position: 'absolute', left: 0, width: 1080, top: 860, display: 'flex', justifyContent: 'center', pointerEvents: 'none'}}>
+          <div style={{padding: '10px 36px', border: `8px solid ${RED}`, borderRadius: 22, background: 'rgba(255,255,255,0.92)', ...heavy(110, RED), transform: `rotate(-8deg) scale(${1.6 - 0.6 * Math.min(1.08, st)})`, opacity: Math.min(1, st * 1.6), boxShadow: '0 20px 50px rgba(23,24,28,0.25)'}}>FRACASSO</div>
+        </div>
+      )}
+      <div style={{position: 'absolute', left: 0, width: 1080, top: 1255, display: 'flex', justifyContent: 'center', opacity: Math.min(1, hit * 1.4), filter: `blur(${Math.max(0, 1 - hit) * 14}px)`, transform: `translateY(${(1 - Math.min(1, hit)) * 30}px) scale(${0.75 + 0.25 * Math.min(1.1, hit)})`}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: 20, padding: '16px 40px 16px 16px', borderRadius: 80, background: 'linear-gradient(180deg, #F03140, #C9121F)', boxShadow: '0 0 40px rgba(227,32,47,0.4), 0 20px 40px rgba(0,0,0,0.2), inset 0 2px 0 rgba(255,255,255,0.35)'}}>
+          <div style={{width: 84, height: 84, borderRadius: 84, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center'}}><svg width="54" height="54" viewBox="-40 -40 80 80"><Icone k="musica" c={RED} /></svg></div>
+          <div style={{...bold(58, '#fff'), whiteSpace: 'nowrap'}}>uma música <span style={serif(84, '#fff')}>estourada</span></div>
+        </div>
+      </div>
+    </Grafico>
+  );
+};
+
+// S21: bate um top 1 e acabou (fundo vermelho)
+const Cena21: React.FC<{t: number}> = ({t}) => (
+  <AbsoluteFill>
+    <FundoCor t={t} />
+    <div style={{position: 'absolute', left: 120, width: 840, top: 470, textAlign: 'center', whiteSpace: 'nowrap'}}>
+      <div style={bold(80, '#fff')}>{[278, 279, 280].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+      <Rev t={t} at={ws(281) - 0.07} sc={0.1} style={{marginTop: 10}}><span style={heavy(fit('TOP 1', 300, 780), '#fff')}>TOP 1</span></Rev>
+      <div style={{marginTop: 10}}>
+        <Pal t={t} i={283} style={bold(96, '#fff')} />
+        <Pal t={t} i={284} style={{...serif(176, '#fff'), lineHeight: 0.9}}>acabou.</Pal>
+      </div>
+    </div>
+  </AbsoluteFill>
+);
+
+// S22: construir uma comunidade (avatares chegando)
+const Cena22: React.FC<{t: number}> = ({t}) => {
+  const AV: [number, number, number][] = [[540, 1080, 190], [345, 1030, 140], [735, 1030, 140], [190, 1130, 112], [890, 1130, 112], [420, 1215, 120], [660, 1215, 120], [250, 930, 92], [830, 930, 92], [540, 1330, 104], [330, 1340, 84], [750, 1340, 84]];
+  const a0 = ws(292) - 0.05;
+  return (
+    <Grafico t={t} s="s22">
+      <Estrelas t={t} t0={S.s22[0]} lado="d" seed={17} />
+      <div style={{position: 'absolute', left: 150, width: 790, top: 340}}>
+        <div style={{...bold(70), lineHeight: 1.1, whiteSpace: 'nowrap'}}>{[286, 287, 288, 289].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+        <Rev t={t} at={ws(290) - 0.07} sc={0.06} style={{marginTop: 6, marginLeft: -6}}><span style={heavy(fit('CONSTRUIR', 240, 790), DEEP)}>CONSTRUIR</span></Rev>
+        <div style={{whiteSpace: 'nowrap', marginTop: 4}}>
+          <Pal t={t} i={291} style={{...bold(84), margin: '0 20px 0 0'}} />
+          <Pal t={t} i={292} style={{...serif(128, RED), margin: 0, lineHeight: 0.9, position: 'relative'}}>comunidade<ElipseFit t={t} at={ws(292) + 0.05} palavra="comunidade" size={128} /></Pal>
+        </div>
+      </div>
+      {AV.map(([x, y, d], i) => {
+        const p = k(t, a0 + i * 0.09, 0.32, E.passa);
+        const fy = Math.sin(t * 1.3 + i) * 5;
+        return (
+          <div key={i} style={{position: 'absolute', left: x - d / 2, top: y - d / 2 + fy, opacity: Math.min(1, p * 1.5), transform: `scale(${Math.max(0, Math.min(1.1, p))})`, filter: `blur(${Math.max(0, 1 - p) * 8}px)`}}>
+            <div style={{width: d, height: d, borderRadius: d, background: i === 0 ? 'radial-gradient(circle at 35% 28%, #FF7A82 0%, #E3202F 52%, #A50F1D 100%)' : '#fff', border: i === 0 ? 'none' : `3px solid rgba(227,32,47,0.25)`, boxShadow: '0 14px 30px rgba(23,24,28,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden'}}>
+              <svg width={d * 0.62} height={d * 0.62} viewBox="-40 -40 80 80"><Icone k="pessoa" c={i === 0 ? '#fff' : RED} /></svg>
+            </div>
+          </div>
+        );
+      })}
+    </Grafico>
+  );
+};
+
+// S24: eu tornei acessível o que antes só profissional fazia (cadeados que abrem)
+const Cena24: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s24[0];
+  const itens: [string, string][] = [['musica', 'Separar tracks'], ['teclado', 'Cifra e letra'], ['clique', 'Clique e voz guia']];
+  const c = k(t, t0 + 0.05, 0.4, E.freio);
+  const abre = ws(338) - 0.05;
+  return (
+    <Grafico t={t} s="s24">
+      <Estrelas t={t} t0={t0} seed={19} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 320, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <div style={bold(80)}>{[320, 321, 322].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <Pal t={t} i={323} style={{...heavy(fit('ACESSÍVEL', 190, 800), DEEP), display: 'block', margin: '4px 0 0'}}>ACESSÍVEL</Pal>
+      </div>
+      <div style={{position: 'absolute', left: CX - 390, width: 780, top: 640, opacity: c, filter: `blur(${(1 - c) * 14}px)`, transform: `translateY(${(1 - c) * 30}px)`}}>
+        <Card style={{padding: '26px 30px'}}>
+          <div style={{...bold(36, GRAY), letterSpacing: 1}}>{txt(326, 329).replace(/[,.]/g, '').toUpperCase()}</div>
+          {itens.map(([n, l], i) => {
+            const r = k(t, ws(327) + i * 0.22, 0.3, E.freio);
+            const o = k(t, abre + i * 0.12, 0.3, E.passa);
+            return (
+              <div key={l} style={{display: 'flex', alignItems: 'center', gap: 22, marginTop: 18, padding: '14px 18px', borderRadius: 22, background: o > 0.5 ? 'rgba(227,32,47,0.07)' : '#F6F6F7', opacity: r, transform: `translateX(${(1 - r) * -24}px)`, filter: `blur(${(1 - r) * 10}px)`}}>
+                <Disco k={n} d={72} off={o < 0.5} />
+                <div style={{flex: 1, ...bold(44, o > 0.5 ? INK : GRAY)}}>{l}</div>
+                <div style={{width: 64, height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `scale(${o > 0.5 ? 0.6 + 0.4 * Math.min(1.15, o) : 1})`}}>
+                  <svg width="54" height="54" viewBox="-40 -40 80 80"><Icone k={o > 0.5 ? 'aberto' : 'cadeado'} c={o > 0.5 ? RED : GRAY} /></svg>
+                </div>
+              </div>
+            );
+          })}
+        </Card>
+      </div>
+      <div style={{position: 'absolute', left: 120, width: 840, top: 1200, textAlign: 'center', whiteSpace: 'nowrap', lineHeight: 1.05}}>
+        <div style={bold(68)}>{[330, 331, 334, 335].map((i) => <Pal key={i} t={t} i={i} />)}</div>
+        <Pal t={t} i={336} style={{...serif(130, RED), lineHeight: 0.95}}>profissional</Pal>
+      </div>
+    </Grafico>
+  );
+};
+
+// S26: até esse grande sucesso chegar... um dia eu vou conquistar
+const Cena26: React.FC<{t: number}> = ({t}) => (
+  <Grafico t={t} s="s26">
+    <Estrelas t={t} t0={S.s26[0]} lado="d" seed={21} />
+    <div style={{position: 'absolute', left: 150, width: 790, top: 480}}>
+      <div style={{...bold(80), lineHeight: 1.1, whiteSpace: 'nowrap'}}>{[354, 355, 356].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 20px 0 0'}} />)}</div>
+      <Rev t={t} at={ws(357) - 0.07} sc={0.06} style={{marginTop: 6, marginLeft: -4}}><span style={heavy(fit('GRANDE', 200, 740), DEEP)}>GRANDE</span></Rev>
+      <div style={{whiteSpace: 'nowrap'}}>
+        <Pal t={t} i={358} style={{...heavy(fit('SUCESSO', 200, 470), DEEP), margin: '0 18px 0 -4px'}}>SUCESSO</Pal>
+        <Pal t={t} i={359} style={{...serif(94, RED), margin: 0, lineHeight: 0.9}}>chegar</Pal>
+      </div>
+      <div style={{...bold(70), lineHeight: 1.1, marginTop: 60, whiteSpace: 'nowrap'}}>
+        {[362].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 18px 0 0'}} />)}
+        {[363, 364].map((i) => <Pal key={i} t={t} i={i} style={{...serif(96, RED), margin: '0 14px 0 0', lineHeight: 0.9}} />)}
+      </div>
+      <div style={{...bold(70), lineHeight: 1.1, marginTop: 14, whiteSpace: 'nowrap'}}>{[365, 366, 367, 368, 369].map((i) => <Pal key={i} t={t} i={i} style={{margin: '0 18px 0 0'}} />)}</div>
+      <Pal t={t} i={370} style={{...heavy(fit('CONQUISTAR', 200, 740), RED), margin: '6px 0 0 -4px', display: 'block'}}>CONQUISTAR</Pal>
+    </div>
+  </Grafico>
+);
+
+// S28: final: quer viver exclusivamente da música
+const Cena28: React.FC<{t: number}> = ({t}) => {
+  const t0 = S.s28[0];
+  return (
+    <Grafico t={t} s="s28" out={false}>
+      <Estrelas t={t} t0={t0} seed={23} />
+      <div style={{position: 'absolute', left: 120, width: 840, top: 430, textAlign: 'center', whiteSpace: 'nowrap'}}>
+        <div style={bold(90)}><Pal t={t} i={386} /></div>
+        <Rev t={t} at={ws(387) - 0.07} sc={0.08} style={{marginTop: 10}}><span style={heavy(270, DEEP)}>VIVER</span></Rev>
+        <Pal t={t} i={388} style={{...serif(118, RED), display: 'block', margin: '8px 0 0', lineHeight: 1, position: 'relative'}}>exclusivamente<ElipseFit t={t} at={we(390) + 0.15} palavra="exclusivamente" size={118} /></Pal>
+        <div style={{marginTop: 22}}>
+          <Pal t={t} i={389} style={bold(90)} />
+          <Pal t={t} i={390} style={heavy(fit('MÚSICA', 200, 600), RED)}>MÚSICA</Pal>
+        </div>
+      </div>
+    </Grafico>
+  );
+};
+
+const Dividida: React.FC<{t: number; s: K; top: React.ReactNode; frases: Frase[]}> = ({t, s, top, frases}) => {
+  const sl = S[s][0] === 0 ? 1 : k(t, S[s][0], 0.32, E.freio);
+  const b = S[s][0] === 0 ? 16 * (1 - k(t, 0, 0.4, E.freio)) : 0;
+  return (
+    <AbsoluteFill style={{backgroundColor: '#000', filter: b ? `blur(${b}px)` : undefined}}>
+      <div style={{position: 'absolute', left: 0, top: 1000, width: 1080, height: 920, overflow: 'hidden'}}>
+        <div style={{position: 'absolute', left: 0, top: -380, width: 1080, height: 1920}}>
+          <Cam t={t} base={1.04} lim={S[s]} push={0.06} />
+        </div>
+      </div>
+      <div style={{position: 'absolute', left: 0, top: 0, width: 1080, height: 1000, overflow: 'hidden', transform: `translateY(${(1 - sl) * -1000}px)`, filter: `blur(${(1 - sl) * 16}px)`, boxShadow: '0 16px 50px rgba(0,0,0,0.45)'}}>
+        <Papel />
+        <Estrela x={960} y={150} size={170} t={t} t0={S[s][0]} blur={5} seed={9} />
+        {top}
+      </div>
+      <Legenda t={t} fim={S[s][1]} frases={frases} />
+    </AbsoluteFill>
+  );
+};
+
+// ================= transições (estilo Apple / Liquid Glass) =================
+// a cena que sai desfoca, cresce um pouco e some; a que entra vem desfocada, um pouco menor, e assenta (mola da Apple)
+const APPLE = Easing.bezier(0.32, 0.72, 0, 1);
+const PRE = 0.12, D_IN = 0.42, D_OUT = 0.3;
+type Tr = 'dissolve' | 'corte' | 'circulo';
+const ENTRADA: Partial<Record<K, Tr>> = {s1: 'corte'}; // padrão: dissolve
+const ORDEM = Object.keys(S) as K[];
+const trEntrada = (s: K): Tr => ENTRADA[s] ?? 'dissolve';
+const Camada: React.FC<{t: number; s: K; children: React.ReactNode}> = ({t, s, children}) => {
+  const [t0, t1] = S[s];
+  const prox = ORDEM[ORDEM.indexOf(s) + 1];
+  const tin = trEntrada(s), tout = prox ? trEntrada(prox) : 'corte';
+  const ini = tin === 'dissolve' ? t0 - PRE : t0;
+  const fim = tout === 'dissolve' ? t1 - PRE + D_IN : t1; // a que sai fica por baixo até a nova estar inteira
+  if (t < ini || t >= fim) return null;
+  let op = 1, blur = 0, sc = 1;
+  if (tin === 'dissolve') { const p = k(t, t0 - PRE, D_IN, E.freio); op *= Math.min(1, p * 1.6); blur += (1 - p) * 44; sc *= 1.14 - 0.14 * p; }
+  if (tout === 'dissolve') { const q = k(t, t1 - PRE, D_OUT, E.arranque); blur += q * 44; sc *= 1 + 0.08 * q; }
+  return <AbsoluteFill style={{opacity: op, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, transform: sc !== 1 ? `scale(${sc})` : undefined}}>{children}</AbsoluteFill>;
+};
+
+// ================= efeitos sonoros (banco F:\SFX, fluxo do Joseph) =================
+// cada som toca inteiro (nada de corte seco); quando encurtado, termina com fade de 0,12 s
+const PKS = PK as Record<string, {pico: number; dur: number}>;
+type Fx = {ini: number; n: string; v: number; ate?: number};
+const fx: Fx[] = [];
+const add = (t: number, n: string, v: number, ate?: number) => fx.push({ini: t - PKS[n].pico, n, v, ate});
+const pops = ['pop1', 'pop2', 'pop3', 'pop4', 'pop5'];
+let np = 0;
+const pop = (t: number, v = 0.2) => add(t, pops[np++ % pops.length], v);
+const palavra = (i: number, v = 0.2) => pop(ws(i) - 0.02, v);
+const takes = ['take1', 'take2', 'take3'], whs = ['whA', 'whB', 'whC', 'whD'];
+let nt = 0;
+ORDEM.forEach((s) => {
+  if (trEntrada(s) !== 'dissolve') return;
+  const b = S[s][0];
+  add(b - 0.06, whs[nt % 4], 0.16);
+  add(b - PRE + D_IN * 0.8, takes[nt++ % 3], 0.3);
+});
+
+// S1: abertura
+add(ws(2) - 0.04, 'chirp1', 0.2); add(ws(4) - 0.04, 'pop_grave', 0.45); add(ws(4) - 0.04, 'sweepTom', 0.22);
+// S2: os 4 trabalhos
+[0, 1, 2, 3].forEach((i) => pop(S.s2[0] + 0.1 + i * 0.1, 0.14)); add(ws(19), 'chirp2', 0.22); add(ws(21) - 0.04, 'pop_grave', 0.45);
+// S3: VST (tela dividida)
+add(S.s3[0] + 0.05, 'swipe1', 0.28); add(ws(26), 'chirp3', 0.18);
+// S5
+[53, 58].forEach((i) => palavra(i, 0.15)); add(ws(56) - 0.04, 'pop_grave', 0.45); add(ws(57), 'chirp1', 0.2); add(ws(62) - 0.04, 'sweepTom', 0.24); add(ws(66), 'pop3', 0.15); add(ws(70) + 0.05, 'chirp2', 0.2);
+// S6: repertório
+add(ws(74) - 0.04, 'pop_grave', 0.4); add(ws(75), 'chirp3', 0.2); add(S.s6[0] + 0.15, 'notif2', 0.16, 1.0); add(S.s6[0] - 0.1 + 3.7, 'swipe2', 0.22); add(ws(81), 'chirp1', 0.2); add(ws(85) - 0.04, 'pop_grave', 0.4);
+// S7
+add(S.s7[0] + 0.05, 'swipe1', 0.26); add(ws(99), 'chirp2', 0.18);
+// S8: LN Stems atrás da cabeça
+add(ws(111) - 0.04, 'pop_grave', 0.45); add(ws(111) - 0.04, 'sweepTom', 0.22); add(ws(112), 'chirp3', 0.22);
+// S9
+add(ws(115) - 0.04, 'pop_grave', 0.45); add(ws(118), 'chirp1', 0.2); add(ws(124) - 0.04, 'pop4', 0.2); add(ws(127), 'notif3', 0.2, 1.0);
+// S10
+add(ws(132) - 0.04, 'pop_grave', 0.4); add(ws(134), 'chirp2', 0.2); [0, 1, 2, 3].forEach((i) => add(S.s10[0] + 0.9 + i * 0.22, 'uiTick', 0.1)); add(ws(139) - 0.04, 'pop2', 0.2); add(ws(140), 'chirp3', 0.2);
+// S11: cifra (tela dividida)
+add(S.s11[0] + 0.05, 'swipe2', 0.28); add(ws(145), 'chirp1', 0.18); add(ws(147), 'typing', 0.1, 1.0);
+// S12
+add(ws(149) - 0.06, 'notif1', 0.16, 0.6); add(ws(150) - 0.06, 'notif1', 0.16, 0.6); add(ws(160) - 0.04, 'pop_grave', 0.4); add(ws(161), 'chirp2', 0.2);
+// S14: notebook
+add(S.s14[0] + 0.3, 'whRedondo', 0.28); add(ws(173) - 0.04, 'pop_grave', 0.42); add(ws(175), 'pop5', 0.2); add(ws(183), 'chirp3', 0.2);
+// S16
+[193, 199].forEach((i) => palavra(i, 0.15)); add(ws(195) - 0.04, 'pop_grave', 0.5); add(ws(195) - 0.04, 'sweepTom', 0.22); add(ws(198), 'chirp1', 0.22); add(ws(203) - 0.04, 'pop_grave', 0.35); add(ws(206), 'chirp2', 0.2);
+// S17: a provocação
+add(S.s17[0] + 0.05, 'pop1', 0.22); add(ws(214) - 0.04, 'uiGlitch', 0.22); add(ws(214) - 0.04, 'pop_grave', 0.4); add(ws(217), 'chirp3', 0.2);
+// S19: projetos, fracasso, música estourada
+[0, 1, 2, 3].forEach((i) => pop(ws(239) - 0.07 + i * 0.1, 0.14)); add(ws(239) - 0.04, 'pop_grave', 0.4);
+[0, 1, 2, 3].forEach((i) => add(ws(249) - 0.05 + i * 0.07, 'uiDesce', 0.16)); add(ws(249), 'uiGlitch', 0.26); add(ws(253) - 0.06, 'notif3', 0.22, 1.0);
+// S21: TOP 1
+add(ws(281) - 0.05, 'pop_grave', 0.5); add(ws(281) - 0.05, 'sweepTom', 0.24); add(ws(284), 'chirp2', 0.2);
+// S22: comunidade
+add(ws(290) - 0.04, 'pop_grave', 0.45); add(ws(292), 'chirp1', 0.22); [0, 2, 4, 6, 8, 10].forEach((i) => pop(ws(292) - 0.05 + i * 0.09, 0.1));
+// S24: acessível
+add(ws(323) - 0.04, 'pop_grave', 0.45); add(ws(323) - 0.04, 'sweepTom', 0.2); add(ws(326) - 0.08, 'notif2', 0.14, 0.8); [0, 1, 2].forEach((i) => pop(ws(327) + i * 0.22, 0.13)); add(ws(336), 'chirp3', 0.2);
+[0, 1, 2].forEach((i) => add(ws(338) - 0.05 + i * 0.12, 'uiTick', 0.16)); add(ws(338) + 0.3, 'notif4', 0.18, 1.0);
+// S26
+[354, 362, 365].forEach((i) => palavra(i, 0.14)); add(ws(357) - 0.04, 'pop_grave', 0.45); add(ws(359), 'chirp1', 0.2); add(ws(363), 'chirp2', 0.18); add(ws(370) - 0.04, 'riserMetal', 0.24); add(ws(370) - 0.04, 'pop_grave', 0.4);
+// S28: final (sem whoosh)
+palavra(386, 0.16); add(ws(387) - 0.04, 'pop_grave', 0.5); add(ws(387) - 0.04, 'sweepTom', 0.22); add(ws(388), 'chirp3', 0.22); add(ws(390) - 0.04, 'pop_grave', 0.4); add(we(390) + 0.2, 'notif4', 0.2, 1.2);
+
+// ================= composição =================
+// conferência de margem (prop checar): mede cada texto e avisa no console o que sai de x 120–960 / y 300–1500
+const useChecarMargem = (on: boolean, frame: number) => {
+  const raiz = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!on || !raiz.current) return;
+    const w = document.createTreeWalker(raiz.current, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    let n: Node | null;
+    while ((n = w.nextNode())) {
+      if (!n.textContent?.trim()) continue;
+      if (n.parentElement?.closest('[data-livre]')) continue;
+      r.selectNodeContents(n);
+      for (const b of Array.from(r.getClientRects())) {
+        if (b.width < 2) continue;
+        if (b.left < 114 || b.right > 966 || b.top < 290 || b.bottom > 1510)
+          console.log(`MARGEM f${frame} "${n.textContent.trim().slice(0, 30)}" x ${Math.round(b.left)}–${Math.round(b.right)} y ${Math.round(b.top)}–${Math.round(b.bottom)}`);
+      }
+    }
+  });
+  return raiz;
+};
+export const V27: React.FC<{tema?: string; checar?: boolean}> = ({tema = 'B', checar = false}) => {
+  TM = TEMAS[tema] ?? TEMAS.B;
+  HELV = `${TM.body}, Helv, Helvetica, Arial, sans-serif`;
+  SERIF = `${TM.serif}, serif`;
+  useFonts();
+  const frame = useCurrentFrame();
+  const raiz = useChecarMargem(checar, frame);
+  const t = frame / FPS;
+  const LY = 1110;
+  const B = 1.12; // muita parede em cima: escala base da fala
+  const topo = (el: React.ReactNode) => <div style={{position: 'absolute', left: 0, width: 1080, top: 300, display: 'flex', justifyContent: 'center'}}>{el}</div>;
+  return (
+    <AbsoluteFill ref={raiz} style={{backgroundColor: '#000'}}>
+      <Camada t={t} s="s1">
+        <Talk t={t} s="s1" base={B} behind={<Atras t={t} top={316} linhas={[['alguns dos', ws(2), RED, 'serif', 120], ['TRABALHOS', ws(4), DEEP, 'heavy', 170]]} sai={ws(4) + 1.15} />}>
+          <Legenda t={t} fim={S.s1[1] - 0.1} frases={[{a: 0, b: 4, y: LY, big: [4]}, {a: 5, b: 12, y: LY, red: [10], big: [10]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s2"><Cena2 t={t} /></Camada>
+      <Camada t={t} s="s3">
+        <Dividida t={t} s="s3" top={topo(<Tela titulo={<>Kevinho <span style={{color: '#FF6B72'}}>do Acordeon</span> · VST</>} src="vst.mp4" at={S.s3[0] - 0.15} w={760} h={631} />)}
+          frases={[{a: 22, b: 25, y: 1080, claro: true}, {a: 26, b: 28, y: 1080, big: [26, 27, 28], red: [26, 27, 28], claro: true}, {a: 29, b: 31, y: 1080, ser: [30], claro: true}, {a: 32, b: 35, y: 1080, claro: true}, {a: 36, b: 39, y: 1080, ser: [37], claro: true}, {a: 40, b: 41, y: 1080, big: [41], red: [41], claro: true}, {a: 42, b: 44, y: 1080, claro: true}]} />
+      </Camada>
+      <Camada t={t} s="s4">
+        <Talk t={t} s="s4" base={B}>
+          <Legenda t={t} fim={S.s4[1] - 0.1} frases={[{a: 45, b: 48, y: LY, big: [48], red: [48]}, {a: 49, b: 52, y: LY, ser: [52]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s5"><Cena5 t={t} /></Camada>
+      <Camada t={t} s="s6"><Cena6 t={t} /></Camada>
+      <Camada t={t} s="s7">
+        <Dividida t={t} s="s7" top={topo(<Tela titulo={<>Repertório <span style={{color: '#FF6B72'}}>montado</span></>} src="rep.mp4" at={S.s6[0] - 0.1} w={760} h={594} />)}
+          frases={[{a: 86, b: 88, y: 1080, claro: true}, {a: 89, b: 93, y: 1080, big: [93], claro: true}, {a: 94, b: 97, y: 1080, ser: [97], claro: true}, {a: 98, b: 100, y: 1080, big: [99, 100], red: [99, 100], claro: true}, {a: 101, b: 105, y: 1080, ser: [105], claro: true}]} />
+      </Camada>
+      <Camada t={t} s="s8">
+        <Talk t={t} s="s8" base={B} behind={<AtrasLinha t={t} sai={ws(112) + 0.95} />}>
+          <Legenda t={t} fim={S.s8[1] - 0.1} frases={[{a: 106, b: 112, y: LY, big: [111, 112], red: [111, 112]}, {a: 113, b: 114, y: LY}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s9"><Cena9 t={t} /></Camada>
+      <Camada t={t} s="s10"><Cena10 t={t} /></Camada>
+      <Camada t={t} s="s11">
+        <Dividida t={t} s="s11" top={topo(<Tela titulo={<>LN Stems · <span style={{color: '#FF6B72'}}>Cifras e letras</span></>} src="ln3.mp4" at={S.s11[0] - 0.15} w={700} h={636} />)}
+          frases={[{a: 141, b: 145, y: 1080, ser: [145], claro: true}, {a: 146, b: 147, y: 1080, big: [147], red: [147], claro: true}]} />
+      </Camada>
+      <Camada t={t} s="s12"><Cena12 t={t} /></Camada>
+      <Camada t={t} s="s13">
+        <Talk t={t} s="s13" base={B}>
+          <Legenda t={t} fim={S.s13[1] - 0.1} frases={[{a: 162, b: 166, y: LY}, {a: 167, b: 171, y: LY, ser: [169], big: [169]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s14"><Cena14 t={t} /></Camada>
+      <Camada t={t} s="s15">
+        <Talk t={t} s="s15" base={B}>
+          <Legenda t={t} fim={S.s15[1] - 0.1} frases={[{a: 185, b: 188, y: LY, big: [188]}, {a: 189, b: 192, y: LY, forte: [192], red: [192]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s16"><Cena16 t={t} /></Camada>
+      <Camada t={t} s="s17"><Cena17 t={t} /></Camada>
+      <Camada t={t} s="s18">
+        <Talk t={t} s="s18" base={B}>
+          <Legenda t={t} fim={S.s18[1] - 0.1} frases={[{a: 218, b: 222, y: LY, ser: [222]}, {a: 223, b: 228, y: LY, big: [228], red: [228]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s19"><Cena19 t={t} /></Camada>
+      <Camada t={t} s="s20">
+        <Talk t={t} s="s20" base={B}>
+          <Legenda t={t} fim={S.s20[1] - 0.1} frases={[{a: 256, b: 261, y: LY, ser: [258], big: [261]}, {a: 262, b: 266, y: LY, big: [266]}, {a: 267, b: 269, y: LY, forte: [267], red: [267]}, {a: 270, b: 274, y: LY, ser: [274]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s21"><Cena21 t={t} /></Camada>
+      <Camada t={t} s="s22"><Cena22 t={t} /></Camada>
+      <Camada t={t} s="s23">
+        <Talk t={t} s="s23" base={B}>
+          <Legenda t={t} fim={S.s23[1] - 0.1} frases={[{a: 293, b: 296, y: LY, ser: [295]}, {a: 297, b: 299, y: LY, big: [299]}, {a: 300, b: 302, y: LY}, {a: 303, b: 304, y: LY, forte: [304], red: [304]}, {a: 305, b: 307, y: LY, ser: [307]}, {a: 308, b: 309, y: LY, big: [309]}, {a: 310, b: 314, y: LY}, {a: 315, b: 319, y: LY, ser: [317]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s24"><Cena24 t={t} /></Camada>
+      <Camada t={t} s="s25">
+        <Talk t={t} s="s25" base={B}>
+          <Legenda t={t} fim={S.s25[1] - 0.1} frases={[{a: 339, b: 343, y: LY}, {a: 344, b: 345, y: LY, forte: [344, 345], red: [344, 345]}, {a: 346, b: 350, y: LY, ser: [350]}, {a: 351, b: 353, y: LY, big: [352, 353], red: [352, 353]}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s26"><Cena26 t={t} /></Camada>
+      <Camada t={t} s="s27">
+        <Talk t={t} s="s27" base={B}>
+          <Legenda t={t} fim={S.s27[1] - 0.1} frases={[{a: 372, b: 374, y: LY, big: [374], red: [374]}, {a: 375, b: 378, y: LY, ser: [376]}, {a: 379, b: 382, y: LY}, {a: 383, b: 385, y: LY}]} />
+        </Talk>
+      </Camada>
+      <Camada t={t} s="s28"><Cena28 t={t} /></Camada>
+      <Audio src={staticFile('video/voz.wav')} />
+      <Audio src={staticFile('video/trilha.wav')} />
+      {fx.map(({ini, n, v, ate}, i) => {
+        const len = ate ?? PKS[n].dur;
+        return (
+          <Sequence key={i} from={Math.max(0, Math.round(ini * FPS))} durationInFrames={Math.ceil(len * FPS) + 1}>
+            <Audio src={staticFile(`sfx3/${n}.wav`)} volume={(f) => v * (ate ? interpolate(f / FPS, [ate - 0.12, ate], [1, 0], cl) : 1)} />
+          </Sequence>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};

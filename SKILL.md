@@ -1,0 +1,79 @@
+---
+name: joseph-work
+description: Edição "Joseph Work" para vídeos verticais 9x16 em que o usuário (ou cliente) fala para a câmera, no estilo dos reels do @josephswork, na cor da marca (vermelho por padrão): fala acelerada 1,2× sem respiros e com "socos" curtos de zoom, intercalada com cards claros minimalistas (papel com grade, sombra e estrelas desfocadas) e fundos na cor da marca com faixas de luz; texto e cards de interface passando atrás da cabeça; títulos pesados (Aktiv Grotesk Black) com destaques em itálico serifado; elementos que entram com desfoque; legenda palavra por palavra; efeitos sonoros do Mixkit no fluxo do Joseph (clique por texto, engrenagem nas palavras fortes); tudo dentro da área útil do Instagram. Feito em Remotion a partir da gravação. Use quando o usuário pedir "joseph work", "estilo Joseph", "igual ao josephswork", "no modelo do IMG_4727", "white minimal com fala", ou mandar uma gravação para editar nesse estilo. Para tela dividida com a cabeça recortada saindo do card use apresentador-split; para mundo preto e vermelho neon use edit-pro; para só decupar um vídeo use rea-video.
+---
+
+# Joseph Work: fala + cards minimalistas
+
+O resultado é um mp4 1080×1920, 30 fps, com a gravação e a voz de quem fala, montado em Remotion. Vídeo de referência aprovado: `G:\CLAUDE LÚCIO\estilo-josephswork\img4727\img4727_estilo-josephswork_v1.mp4` (aprovado em 03/12/2026; a v2 aplica as correções abaixo). **Referência mais recente, aprovada em 04/12/2026:** `G:\CLAUDE LÚCIO\estilo-josephswork\img4741\img4741_estilo-josephswork_v3.mp4` (anúncio do sistema de VS, com todas as regras até a 23); código em `modelo/src/JosephWork.tsx.img4741-v3.txt` — partir dele nas cenas, no `Cam` com face tracking, no `Dividida` e no CTA. O estilo vem de: (1) decupagem de um reel dele (`G:\CLAUDE LÚCIO\rea\josephswork\`), (2) os 15 reels mais recentes medidos quadro a quadro (`referencias/estudo_joseph.md`), (3) o tutorial dele "White Minimal Reels" (resumo em `referencias/especificacao.md`).
+
+Pasta da skill: `G:\CLAUDE LÚCIO\.claude\skills\joseph-work`. Modelo de projeto: `modelo/` (sem `node_modules`). Whisper: `G:\CLAUDE LÚCIO\_compartilhado\whisper`. Efeitos: `G:\CLAUDE LÚCIO\_compartilhado\sfx-mixkit` (já copiados em `modelo/public/sfx`).
+
+## Leia antes de começar
+- `referencias/especificacao.md`: cores, fontes, curvas, tempos, layout e área útil. **Sempre.**
+- `referencias/cenas.md`: catálogo de cenas e componentes do `modelo/src/JosephWork.tsx` e quando usar cada um.
+- `referencias/sons.md`: que efeito vai em que evento.
+- `referencias/problemas.md`: armadilhas já resolvidas desta máquina (whisper com acento no caminho, Chrome do Remotion no Node 26, versões).
+
+## Decisões do usuário (não mudar sem ele pedir)
+1. **Sem luz/glow colorido atrás da cabeça.** A luz azul dos vídeos do Joseph é do cenário dele; o glow deixa o recorte da cabeça aparente. O recorte (matte) só entra onde há texto/card atrás da cabeça, com o mesmo vídeo atrás e na frente (sem halo).
+2. **Área útil do Instagram:** tudo que é texto/elemento essencial em x 120–960 (centrado em x 540, largura máx. 840) e y 300–1500, inclusive no pico das animações. Conferir com guias antes de toda prévia (ver `especificacao.md`).
+3. **Composição centrada no meio do vídeo (x 540)**, textos agrupados e uniformes (ex.: as duas linhas de uma frase juntas, nunca uma em cima e outra lá embaixo).
+4. **Destaque em vermelho vivo** (`#FF2E40` sobre o vídeo, `#E3202F` no papel), nunca rosado.
+5. **Fonte padrão: tema B** (Aktiv Grotesk Black nos títulos, Aktiv Bold no texto, Instrument Serif itálico nos destaques). Os temas A, C, D existem no código para comparar.
+6. **Anúncio:** fala acelerada 1,2× e cortes nos respiros; CTA com botão "Saiba mais". No final, nada de whoosh: clique de mouse + notificação curta.
+7. **Execução:** o usuário quer o vídeo completo direto. Mostre o plano de cenas em uma tabela curta e siga; pare só se ele pedir para aprovar antes.
+8. **Escala tipográfica proporcional** (`TIPO` no código): linha de apoio ~45% do título, destaque serifado ~80%. Nada de "título gigante + apoio minúsculo" (ex.: "NÃO PRECISA" com "nem de" pequeno foi reprovado).
+9. **Transições estilo Apple / Liquid Glass:** entre fala e card (e card e card), a cena que sai desfoca e some enquanto a que entra aparece desfocada e assenta (`Camada`). Use bastante; corte seco só entre duas falas.
+10. **Efeitos sonoros:** banco do usuário `F:\SFX` (1.572 sons; selecionados em `modelo/public/sfx3`). Cada som toca INTEIRO; se encurtar, com fade (o corte seco foi reprovado). Mais variados e dinâmicos que um clique só.
+11. **Texto que rola** (cifra, listas longas) some por baixo de uma "parede" com degradê (máscara), nunca passa por cima do título.
+12. **Card de conteúdo da fala** (ex.: módulos do treinamento) vai no peito, com os tópicos entrando um a um, não atrás da cabeça. Atrás da cabeça só palavra(s), em combinação de fontes (ex.: *altíssima* + QUALIDADE), e por pouco tempo (~1,2 s).
+13. **Textos do cliente:** o curso leva "do zero a *produtor gospel*" (não "domingo").
+14. **Layout: preencher a tela (pedido de 03/12/2026, depois da v3).** As regras completas e as medidas estão em `referencias/especificacao.md`, seção "Layout: ocupar a tela". Em resumo:
+    - O conteúdo ocupa a área útil (x 120–960, y 300–1500), sem texto pequeno flutuando no meio de muito vazio.
+    - Blocos de texto alinhados por uma margem comum.
+    - Textos colados no card que acompanham.
+    - Pares de palavras importantes com o mesmo peso visual.
+    - Mídia e texto em proporção.
+15. **A legenda nunca divide espaço com outro elemento** (card, vidro, pílula, botão, print). Cada cena reserva uma faixa para ela. Se um card ocupa o peito, a legenda sobe para cima do card com folga, ou some enquanto o card estiver na tela. Nunca fica por baixo nem por cima de um asset.
+16. **Transição sem pulo (04/12/2026):** a cena que entra nunca mostra a tomada anterior. Os limites das cenas de fala (`S`) caem exatamente nos valores de `cortes.json`, e a `Cam` recebe `lim={S[s]}`: durante o efeito o vídeo fica parado no 1º quadro da tomada nova (e no último da que sai). Conferir com quadros no meio de cada transição fala↔card.
+17. **Espaço acima da cabeça:** ele grava com bastante parede livre em cima.
+    - Tela dividida: suba o vídeo (`top: -380` no `Dividida`) para a cabeça não ficar lá embaixo. Legenda em frases de 1 linha, para não encostar no cabelo.
+    - Fala com card/vidro/botão no peito: a legenda vai para o alto, sobre a parede (`y: 420`, `claro: true` = texto escuro, destaque vermelho), e o card fica embaixo. (Alternativa: zoom que elimina o vazio de cima.)
+18. **Rodapé com palavra de destaque:** quando "texto + palavra serifada" passa da largura (ex.: "dos louvores de *domingo*"), quebre em duas linhas: o texto em cima num tamanho e a palavra embaixo maior (~2× o texto), como destaque. O itálico serifado é largo (~0,47 em por letra): estime antes.
+19. **Mídia fiel à fala:** se ele diz "tela do notebook", mostre um notebook (MacBook: tela 16:10 com moldura preta e base prateada, o vídeo encolhe para dentro da tela), não um card de celular.
+20. **Trilha:** só quando o usuário pedir. Se o vídeo é só para guardar, pode ser música com direito autoral; prefira um beat gospel/worship gratuito (busca `yt-dlp "ytsearch12:worship instrumental gospel no copyright"`), trecho cheio (pular intro), ~0,16 sob a voz, sobe no fim e some em 0,9 s.
+21. **Tela dividida sem sombra:** no `Dividida` não vai o degradê preto; o vídeo cobre a largura toda (left 0, escala ≥ 1,04). A legenda fica sobre a parede, escura (`claro: true`).
+22. **CTA forte:** a frase do "Saiba mais" é texto branco no peito, grande (68 px), com as palavras-chave em Aktiv Black maiúsculas (`forte`), e o botão logo embaixo. Texto escuro pequeno no alto ficou fraco para o CTA.
+23. **Entradas/saídas um pouco mais aparentes** (sem exagero): elementos sobem 26 px com desfoque 18 e escala 0,95→1; legenda 26 px; transição de cena desfoque 34 px e escala ±5,5%.
+24. **Elipse em volta de palavra:** use `ElipseFit` (mede a palavra serifada e desenha o traço em movimento circular, girando um pouco). Ela começa DEPOIS que a palavra aparece (`at = ws(i) + 0.05`, 0,55 s), nunca antes nem parada no texto. Não use `vectorEffect="non-scaling-stroke"` com `pathLength`: o tracejado não anima e a elipse aparece inteira desde o início (erro no "tempo" do IMG_4740).
+25. **Valor dito na fala:** quando ele diz "esse valor", mostre o preço (curso: **R$ 127**) com destaque animado (`Preco` no IMG_4740: pílula vermelha que entra com impulso, número contando de 0 a 127, pulso e brilho ao chegar, som `dinheiro`). Atrás da cabeça, o número fica inteiro acima do cabelo.
+26. **Gravação com muita parede em cima:** com face tracking, a `Cam` só consegue subir o rosto até y 770 se a escala deixar margem. Use `BASE` ~1,06 (rosto em y ≈ 820), ~1,12 (≈ 880) ou 1,25 (≈ 990). Na tela dividida, ajuste o `top` do vídeo (−300 a −380) para a legenda escura não encostar no cabelo.
+
+27. **Margem é obrigatória e conferida por máquina (05/12/2026, IMG_4807):** nenhum texto sai de x 120–960 / y 300–1500, em nenhum momento da cena (inclusive palavras que só aparecem no fim). Antes de toda prévia rode `node checar.mjs` (em `modelo/`): renderiza o meio e o fim de cada cena com `checar: true`, mede cada texto no navegador e lista o que passa; só renderize com "margem ok em todas as cenas". O hook `useChecarMargem` está no código de referência do IMG_4807. Linha com palavra grande no fim ("dentro do REAPER", "sabem tocar *ou não*", "nenhuma *música?*") estoura fácil: quebre a palavra grande para a linha de baixo ou reduza.
+28. **Espaçamento uniforme:** dentro de um bloco de texto, o vão entre linhas é o mesmo (≈ 10–25 px); nada de um vão de 70 px no meio ("ninguém" ↔ "para fazer seu próprio"). Pílula/chip que completa a frase fica colada no bloco (≈ 30–50 px), não lá embaixo. O bloco inteiro fica centrado na vertical da área útil (centro ≈ 900); se sobrar vazio embaixo, desça o bloco.
+29. **Sem texto cinza apagado** em frase que ele fala ("mas eu garanto para você"): texto falado é `INK` (ou branco no vídeo). Cinza só para rótulo de interface.
+30. **Transições de blur do Joseph bem visíveis:** a cena que entra começa 14% mais perto e desfocada (44 px) e assenta em 0,42 s (`E.freio`); a que sai desfoca 44 px e cresce 8% em 0,3 s. Sem círculo branco (pareceu erro: fecha num branco e abre numa página quase vazia). A cena de card já entra com sua estrutura (card, título, janela) visível, nunca uma página vazia com uma palavra.
+31. **Números na fala ("top 1"):** o alinhador não reconhece dígitos e a palavra herda um tempo errado do whisper; o `cortar.py` cortava o trecho ("comeu" o "1"). Confira em `fa_src.json` toda palavra sem letras e dê o tempo certo (logo depois da anterior). O `cortar.py` agora usa `max` no fim do trecho.
+32. **Trilha ambiente** (quando ele mandar a música): trecho cheio (pule a intro), normalizado a −34 LUFS (≈ 20 dB abaixo da voz em −14), fade de 0,8 s na entrada e 1,2 s no fim; com efeitos, limite o pico em −1 dB.
+
+## Fluxo
+1. **Gravação:** `ffprobe` (vem do iPhone em 4K HEVC, 60 fps, girada; o ffmpeg já gira). Folha de quadros para ver o enquadramento e onde fica o rosto.
+2. **Transcrever:** whisper local (copie o wav para um caminho SEM acento, ver `problemas.md`). Identifique repetições/retomadas (ele grava várias tomadas da mesma frase): fica sempre a ÚLTIMA tomada. Retranscreva trechos duvidosos isolados.
+3. **Alinhar** cada região com o texto final: `tools/alinhar.py` (MMS_FA; siglas no dicionário `FALA`, ex.: `'vs': 've esse'`). Monte `fa_src.json` = `[[s, e, palavra, regiao], ...]`.
+4. **Cortar e acelerar:** `python tools/cortar.py <gravação> fa_src.json <pasta> 1.2` gera `rosto.mov`, `voz.wav`, `words.json`, `cortes.json`.
+   **Depois, sempre:** `python tools/video_exato.py <gravação> <pasta> 1.2` refaz o `rosto.mov` com cada trecho no quadro exato. O vídeo do `cortar.py` começa cada trecho com 3–8 quadros do trecho anterior e depois pula: parece que "sobra um pedaço da fala antes do corte" (erro visto na v2 do IMG_4741). Confira: a soma dos quadros = duração × 30, e o salto de movimento cai exatamente nos tempos de `cortes.json`.
+   **Face tracking:** `python tools/rosto_track.py rosto.mov src/face.json` (Python 3.11, OpenCV). A `Cam` usa o `face.json` para puxar o rosto para x 540 e aproximar devagar durante cada fala (`push` 0,1; 0,04 quando há palavra atrás da cabeça). Código de referência: `modelo/src/JosephWork.tsx.img4741-v3.txt`.
+5. **Recorte da pessoa:** `python tools/matte.py rosto.mov mask.mkv C:/Users/Yuri Saboia/tools/rvm/rvm_mobilenetv3_fp32.onnx` (Python 3.11 de `%LOCALAPPDATA%`, CPU, ~5 min/min de vídeo) e depois `alphamerge` → `pessoa.webm` (VP9 com alfa). Comandos em `problemas.md`.
+6. **Plano de cenas:** divida a fala em trechos de uma ideia, ~45% em card e ~55% em fala, trocando a cada 2–4 s. Regras e catálogo em `cenas.md`. Mostre a tabela `# | tempo | fala | tipo | o que aparece`.
+7. **Montar:** copie `modelo/` para a pasta do vídeo, `npm install`, coloque `rosto.mov`, `pessoa.webm`, `voz.wav` em `public/video/` e `words.json` em `src/`. Em `src/JosephWork.tsx`: atualize `CUTS` (de `cortes.json`), `S` (cenas), `DUR27` (duração em quadros), `FACE` (ponto do rosto na gravação), `SOCOS` (índices das palavras fortes) e reescreva as cenas para a fala nova (os componentes ficam).
+8. **Conferir:** primeiro `node checar.mjs` (margem de todas as cenas, regra 27); depois `node quadros.mjs <pasta> t1 t2 …` (copie de `modelo/quadros.mjs`) renderiza os quadros em escala 0,4 com as guias da área útil, numa só montagem do bundle. Confira também quadro a quadro (30 fps) cada transição fala↔card. Revise os quadros de todas as cenas com as guias da área útil (`especificacao.md`), corrigir, renderizar `_v1` e a cópia `_celular` (720×1280, < 30 MB para o celular). Diga o que não verificou (o áudio é medido, não ouvido).
+9. **Limpeza ao aprovar** (regra geral do usuário): apague prévias, versões antigas, quadros temporários, `node_modules`; fica só o final aprovado + código e materiais pequenos.
+
+## Estado
+- 03/12/2026: modelo criado a partir do vídeo do cliente IMG_4727 (curso de VS no Reaper). v1 aprovada; v2 com área útil corrigida, vermelho vivo, fonte B, técnicas do estudo dos 15 reels (abertura desfocada com zoom out, socos de zoom, corte seco para o card, círculo branco, card atrás da cabeça, fundo vermelho com faixas, elipse desenhada) e sons do final trocados.
+- 03/12/2026 (v3): sons do banco F:/SFX tocando inteiros, escala tipográfica proporcional, transições estilo Apple/Liquid Glass (a cena que sai fica por baixo desfocando; a nova surge por cima), vidro Liquid Glass, cifra some sob máscara, card do treinamento no peito, "do zero a produtor gospel", *altíssima* QUALIDADE por ~1,2 s.
+- 04/12/2026: IMG_4744 (CRT2), IMG_4748+4749 (CRT3, emendados em `fonte.mov`) e IMG_4740 (CRT4) refeitos com as regras 16–23; no CRT4, R$ 127 e elipse corrigida → regras 24–26.
+- 05/12/2026: IMG_4807 (portfólio: VST Kevinho, Repertório automático, LN Stems, Máquina de VS, com gravações de tela). v1 → regras 27–32 e `checar.mjs`; **v2 aprovada** (05/12/2026) e enviada ao Drive (pasta CLAUDE YURI, via Drive para computador em `E:.shortcut-targets-by-id<id da pasta>`); código de referência `modelo/src/JosephWork.tsx.img4807-v2.txt`.
+- 04/12/2026: IMG_4741 (anúncio do sistema de VS). Revisões da v1 → regras 16–20; da v2 → 21–23 + `video_exato.py` + face tracking. **v3 aprovada** ("ficou top") e virou a referência.
+- 03/12/2026: o usuário vai USAR a v3 como está (não aprovada; tem ajustes). Os próximos ajustes ele pede direto na skill, numa conversa nova, e já valem para o próximo vídeo — não re-renderizar o IMG_4727.

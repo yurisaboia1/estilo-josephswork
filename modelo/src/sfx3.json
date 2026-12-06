@@ -1,0 +1,200 @@
+{
+"pop1": {
+"pico": 0.12,
+"dur": 0.262,
+"fim": 0.17,
+"origem": "SFX/POPS/Pop 13.wav"
+},
+"pop2": {
+"pico": 0.12,
+"dur": 0.266,
+"fim": 0.17,
+"origem": "SFX/POPS/Pop 16.wav"
+},
+"pop3": {
+"pico": 0.229,
+"dur": 0.499,
+"fim": 0.259,
+"origem": "SFX/POPS/Pop 21.wav"
+},
+"pop4": {
+"pico": 0.09,
+"dur": 0.244,
+"fim": 0.12,
+"origem": "SFX/POPS/Pop 25.wav"
+},
+"pop5": {
+"pico": 0.279,
+"dur": 0.601,
+"fim": 0.329,
+"origem": "SFX/POPS/Pop 26.wav"
+},
+"pop_grave": {
+"pico": 0.02,
+"dur": 0.128,
+"fim": 0.06,
+"origem": "SFX/POPS/Pop 10.wav"
+},
+"whA": {
+"pico": 0.319,
+"dur": 1.2,
+"fim": 0.459,
+"origem": "SFX/FAST SWOOSHES/Fast Swoosh 14.wav"
+},
+"whB": {
+"pico": 0.269,
+"dur": 1.2,
+"fim": 0.499,
+"origem": "SFX/FAST SWOOSHES/Fast Swoosh 9.wav"
+},
+"whC": {
+"pico": 0.319,
+"dur": 1.2,
+"fim": 0.499,
+"origem": "SFX/FAST SWOOSHES/Fast Swoosh 6.wav"
+},
+"whD": {
+"pico": 0.269,
+"dur": 1.2,
+"fim": 0.499,
+"origem": "SFX/FAST SWOOSHES/Fast Swoosh 13.wav"
+},
+"whRedondo": {
+"pico": 0.459,
+"dur": 1.2,
+"fim": 0.579,
+"origem": "SFX/FAST SWOOSHES/Fast Swoosh 36.wav"
+},
+"swipe1": {
+"pico": 0.299,
+"dur": 1.05,
+"fim": 0.449,
+"origem": "SFX/SWIPE UP/Swipe 2.wav"
+},
+"swipe2": {
+"pico": 0.339,
+"dur": 1.05,
+"fim": 0.439,
+"origem": "SFX/SWIPE UP/Swipe 5.wav"
+},
+"chirp1": {
+"pico": 0.04,
+"dur": 0.7,
+"fim": 0.459,
+"origem": "SFX/HI-TECH/Hi-Tech 66.wav"
+},
+"chirp2": {
+"pico": 0.14,
+"dur": 0.506,
+"fim": 0.349,
+"origem": "SFX/HI-TECH/Hi-Tech 67.wav"
+},
+"chirp3": {
+"pico": 0.259,
+"dur": 0.657,
+"fim": 0.469,
+"origem": "SFX/HI-TECH/Hi-Tech 68.wav"
+},
+"sweepTom": {
+"pico": 0.13,
+"dur": 0.866,
+"fim": 0.668,
+"origem": "SFX/HI-TECH/Hi-Tech 73.wav"
+},
+"uiDesce": {
+"pico": 0.05,
+"dur": 0.52,
+"fim": 0.359,
+"origem": "SFX/HI-TECH/Hi-Tech 30.wav"
+},
+"uiGlitch": {
+"pico": 0.13,
+"dur": 0.36,
+"fim": 0.339,
+"origem": "SFX/HI-TECH/Hi-Tech 31.wav"
+},
+"uiTick": {
+"pico": 0.06,
+"dur": 0.44,
+"fim": 0.389,
+"origem": "SFX/HI-TECH/Hi-Tech 37.wav"
+},
+"take1": {
+"pico": 0.778,
+"dur": 0.826,
+"fim": 0.808,
+"origem": "SFX/TAKE IN (ABSORB)/Take In (Absorb) (47).wav"
+},
+"take2": {
+"pico": 0.858,
+"dur": 0.88,
+"fim": 0.868,
+"origem": "SFX/TAKE IN (ABSORB)/Take In (Absorb) (46).wav"
+},
+"take3": {
+"pico": 0.928,
+"dur": 0.954,
+"fim": 0.938,
+"origem": "SFX/TAKE IN (ABSORB)/Take In (Absorb) (74).wav"
+},
+"notif1": {
+"pico": 0.0,
+"dur": 2.049,
+"fim": 0.369,
+"origem": "SFX/NOTIFICATIONS/Notification 9.wav"
+},
+"notif2": {
+"pico": 0.858,
+"dur": 2.669,
+"fim": 1.147,
+"origem": "SFX/NOTIFICATIONS/Notification 24.wav"
+},
+"notif3": {
+"pico": 0.688,
+"dur": 1.935,
+"fim": 0.798,
+"origem": "SFX/NOTIFICATIONS/Notification 25.wav"
+},
+"notif4": {
+"pico": 0.978,
+"dur": 3.07,
+"fim": 1.098,
+"origem": "SFX/NOTIFICATIONS/Notification 27.wav"
+},
+"riserMetal": {
+"pico": 1.696,
+"dur": 1.707,
+"fim": 1.696,
+"origem": "05 - Efeitos Sonoros/Riser Metálico.mp3"
+},
+"snap": {
+"pico": 0.678,
+"dur": 1.923,
+"fim": 0.858,
+"origem": "Efeitos Transições/Cinema Plastic Snap Transition.wav"
+},
+"typing": {
+"pico": 3.073,
+"dur": 3.14,
+"fim": 3.123,
+"origem": "05 - Efeitos Sonoros/Typing.wav"
+},
+"mouse": {
+"pico": 0.04,
+"dur": 0.176,
+"fim": 0.14,
+"origem": "sonoros/20- Mouse.mp3"
+},
+"click": {
+"pico": 0.01,
+"dur": 0.096,
+"fim": 0.08,
+"origem": "sonoros/29- Click.mp3"
+},
+"dinheiro": {
+"pico": 0.579,
+"dur": 1.167,
+"fim": 0.978,
+"origem": "sonoros/27- Dinheiro 1.mp3"
+}
+}
